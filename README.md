@@ -23,6 +23,8 @@ Aplicación de escritorio que obtiene las estadísticas de osu! de un jugador y 
 - Toda la configuración — incluyendo qué estadísticas son visibles en el chat — se gestiona desde una **interfaz de escritorio integrada** (sin necesidad de navegador).
 - Preserva la configuración existente del comando de StreamElements (palabras clave, cooldowns, alias) al actualizar el texto de respuesta.
 - Las credenciales se almacenan **únicamente de forma local** y nunca se suben al control de versiones.
+- La pestaña **Top mundial** busca puestos del jugador en dificultades **Ranked** y **Loved** de osu!standard con la API v2, muestra sus datos y guarda una hoja de Excel.
+- La ventana y su botón en la barra de tareas de Windows usan el logo de osu! incluido en `assets/icons/osu-logo.ico`.
 
 ---
 
@@ -58,6 +60,10 @@ npm install
 2. Hacer clic en el avatar (arriba a la derecha) → **Configuración**.
 3. Bajar hasta la sección **API heredada** → clic en **Mostrar clave API**.
 4. Si aún no se tiene una clave, registrar una nueva aplicación con cualquier nombre y usar `https://streamelements.com/dashboard/bot/commands/custom` como URL.
+
+#### OAuth de osu! API v2 para Top mundial
+
+La clave heredada anterior sigue siendo necesaria para el bot. La búsqueda de puestos usa además un **Client ID** y **Client Secret** de una aplicación OAuth creada en la [configuración de osu!](https://osu.ppy.sh/home/account/edit#oauth). Copia ambos valores en los campos nuevos de **Configuración**. La aplicación solicita un token `client_credentials` con alcance `public`; no necesita la contraseña de osu!.
 
 #### StreamElements — Account ID y JWT Token
 
@@ -105,6 +111,17 @@ En el primer inicio, si `node_modules` no existe, el lanzador instalará las dep
 - Botón **■ Detener** — detiene el bot.
 - Botón **Limpiar** — limpia la consola de log.
 - Al guardar la configuración mientras el bot está en ejecución, se reinicia automáticamente con los nuevos ajustes.
+
+### Pestaña Top mundial
+
+1. Guarda tu usuario de osu! y las credenciales OAuth v2 en **Configuración**.
+2. Abre **Top mundial** y pulsa **Buscar / actualizar**. Se consultan las páginas de `most_played`, se conservan las dificultades de osu!standard con estado Ranked o Loved y se comprueba el puesto mundial del mejor score del jugador en cada una.
+3. Elige un puesto máximo de **50, 100, 200, 250 o 500**. La tabla muestra mapa, puesto, rango, accuracy, 100, 50, misses, PP cuando osu! lo proporciona, veces jugado, fecha de comprobación y un enlace directo.
+4. La aplicación guarda el avance cada 20 mapas y al detenerse. **Detener** permite reanudar más tarde. Al terminar, crea un `.xlsx` en la carpeta de datos locales de la aplicación. **Guardar Excel** vuelve a crear el archivo con el filtro elegido y **Abrir Excel** lo abre.
+
+La búsqueda hace **como máximo una petición cada 2,5 segundos** desde esta función (24/minuto), se detiene ante HTTP 429 o 403 y no repite de inmediato las comprobaciones ya guardadas. Actualiza los puestos hasta el Top 500 después de 24 horas, los demás después de 30 días y vuelve a descubrir mapas después de 24 horas. La posición puede cambiar entre comprobaciones: la fecha visible indica la vigencia de cada fila. `most_played` enumera dificultades con recuento de jugadas; **no** entrega cada intento individual ni garantiza que haya un score online para cada mapa jugado.
+
+Un perfil con miles de mapas puede tardar horas en la primera búsqueda. El límite de peticiones reduce la carga, pero **no garantiza que osu! permita un barrido masivo**. Revisa sus [normas actuales de uso de la API](https://osu.ppy.sh/docs/) antes de ejecutarlo. Esta función no consulta servicios no oficiales ni rutas privadas.
 
 ### Pestaña Configuración
 
@@ -165,6 +182,7 @@ Al abrir la app por primera vez las credenciales están vacías. Antes de inicia
 ## Seguridad
 
 - `config.json` está listado en `.gitignore` y nunca se subirá a un repositorio público.
+- El Client Secret de OAuth también permanece en `config.json`; la caché de mapas y puestos no almacena claves ni tokens.
 - Se incluye `config.example.json` con valores de ejemplo vacíos como referencia.
 - Las credenciales se almacenan solo en la máquina local y nunca se transmiten a ningún destino que no sea la API oficial de osu! y la API de StreamElements.
 
@@ -178,6 +196,8 @@ osu-stats-updater/
 ├── preload.js                     # Puente IPC seguro
 ├── gui.html                       # Interfaz de escritorio
 ├── index.js                       # Lógica del bot (osu! API + StreamElements)
+├── top-search.js                  # Búsqueda API v2, caché y exportación Excel
+├── top-ui.js                      # Tabla y controles de Top mundial
 ├── config.json                    # Credenciales locales (excluido de git)
 ├── config.example.json            # Plantilla de configuración sin datos
 ├── run.vbs                        # Lanzador silencioso (sin ventana de terminal)

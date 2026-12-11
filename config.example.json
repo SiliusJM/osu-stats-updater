@@ -1,6 +1,8 @@
 {
   "username": "YOUR_OSU_USERNAME",
   "osuApiKey": "YOUR_OSU_API_KEY",
+  "osuClientId": "YOUR_OSU_OAUTH_CLIENT_ID",
+  "osuClientSecret": "YOUR_OSU_OAUTH_CLIENT_SECRET",
   "streamElementsToken": "YOUR_STREAMELEMENTS_JWT_TOKEN",
   "channelId": "YOUR_STREAMELEMENTS_ACCOUNT_ID",
   "commandName": "osu",

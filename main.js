@@ -1,14 +1,18 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const axios = require('axios');
 const { spawn } = require('child_process');
 const { createBotProcessManager, saveConfigAndRestart } = require('./bot-process-manager');
 const { normalizeConfig } = require('./index');
+const { createTopSearch } = require('./top-search');
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
+const APP_ICON_PATH = path.join(__dirname, 'assets', 'icons', 'osu-logo.ico');
+const APP_USER_MODEL_ID = 'com.siliusjm.osustatsupdater';
+if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -18,6 +22,7 @@ if (!gotLock) {
 let win = null;
 let allowQuit = false;
 let quitInProgress = false;
+let topSearch = null;
 
 function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
@@ -41,15 +46,24 @@ function writeConfig(data) {
 }
 
 function createWindow() {
+  topSearch = createTopSearch({
+    cacheDir: path.join(app.getPath('userData'), 'top-search'),
+    onProgress: progress => send('top-progress', progress),
+  });
   win = new BrowserWindow({
     width: 860, height: 660, minWidth: 640, minHeight: 500,
     backgroundColor: '#0d0d1a', title: 'osu! Stats Updater',
+    icon: APP_ICON_PATH,
     webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.js') },
   });
+  if (process.platform === 'win32') {
+    win.setAppDetails({ appId: APP_USER_MODEL_ID, appIconPath: APP_ICON_PATH, appIconIndex: 0 });
+  }
   win.setMenuBarVisibility(false);
   win.loadFile('gui.html');
   win.on('closed', () => {
     win = null;
+    topSearch.cancel();
     void botManager.shutdown();
   });
 }
@@ -63,6 +77,7 @@ app.on('second-instance', () => {
 });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', event => {
+  topSearch?.cancel();
   if (allowQuit) return;
   event.preventDefault();
   if (quitInProgress) return;
@@ -115,4 +130,36 @@ ipcMain.handle('test-connection', async () => {
     results.se = { ok: false, msg: error.response ? `HTTP ${error.response.status}` : error.message };
   }
   return results;
+});
+
+ipcMain.handle('top-cached', (_, limit) => topSearch.cached(readConfig().username, limit));
+ipcMain.handle('top-start', async (_, limit) => {
+  const { username, osuClientId, osuClientSecret } = readConfig();
+  try {
+    await topSearch.run({ username, clientId: osuClientId, clientSecret: osuClientSecret });
+    const result = topSearch.cached(username, limit);
+    if (result.rows.length) result.excelPath = await topSearch.exportExcel(username, limit);
+    return { ok: true, ...result };
+  } catch (error) {
+    return { ok: false, error: error.message, cached: topSearch.cached(username) };
+  }
+});
+ipcMain.handle('top-cancel', () => { topSearch.cancel(); return { ok: true }; });
+ipcMain.handle('top-export', async (_, limit) => {
+  try {
+    return { ok: true, path: await topSearch.exportExcel(readConfig().username, limit) };
+  } catch (error) { return { ok: false, error: error.message }; }
+});
+ipcMain.handle('top-open-excel', async (_, file) => {
+  const dir = path.join(app.getPath('userData'), 'top-search');
+  if (typeof file !== 'string' || path.dirname(file) !== dir || path.extname(file) !== '.xlsx') {
+    return { ok: false, error: 'Ruta de Excel no válida' };
+  }
+  const error = await shell.openPath(file);
+  return error ? { ok: false, error } : { ok: true };
+});
+ipcMain.handle('top-open-map', async (_, beatmapId) => {
+  if (!Number.isSafeInteger(beatmapId) || beatmapId <= 0) return { ok: false, error: 'Mapa no válido' };
+  await shell.openExternal(`https://osu.ppy.sh/beatmaps/${beatmapId}`);
+  return { ok: true };
 });

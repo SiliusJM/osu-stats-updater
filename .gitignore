@@ -1,3 +1,4 @@
 # Never commit credentials
 config.json
 node_modules/
+.npm-cache/

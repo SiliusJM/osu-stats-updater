@@ -121,6 +121,21 @@
     .log .l-ok  { color: #50fa7b; }
     .log .l-dim { color: #333355; }
 
+    /* ── Top mundial ── */
+    .top-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; background: #13132b; border-bottom: 1px solid #222244; }
+    .top-controls label { font-size: 12px; color: #9999bb; }
+    .top-controls select { background: #09091a; color: #d0d0e8; border: 1px solid #333355; border-radius: 6px; padding: 7px; }
+    .top-status { padding: 10px 16px; font-size: 12px; color: #aaaacc; line-height: 1.6; border-bottom: 1px solid #222244; }
+    .top-note { color: #7777aa; }
+    .top-table-wrap { flex: 1; overflow: auto; }
+    .top-table { border-collapse: collapse; width: 100%; min-width: 1100px; font-size: 12px; }
+    .top-table th, .top-table td { border-bottom: 1px solid #222244; padding: 9px 11px; text-align: left; white-space: nowrap; }
+    .top-table th { background: #13132b; color: #bd93f9; position: sticky; top: 0; z-index: 1; }
+    .top-table td.map-name { max-width: 350px; overflow: hidden; text-overflow: ellipsis; }
+    .top-table a { color: #ff79c6; text-decoration: none; }
+    .top-table a:hover { text-decoration: underline; }
+    .top-empty { padding: 24px 16px; color: #7777aa; font-size: 13px; }
+
     /* ════════════════════════════════
        CONFIG TAB
     ════════════════════════════════ */
@@ -314,6 +329,7 @@
 <!-- Tabs -->
 <div class="tabs">
   <button class="tab-btn active" id="tab-btn-bot"    onclick="switchTab('bot')">🤖 Bot</button>
+  <button class="tab-btn"        id="tab-btn-top"    onclick="switchTab('top')">🏆 Top mundial</button>
   <button class="tab-btn"        id="tab-btn-config" onclick="switchTab('config')">⚙️ Configuración</button>
 </div>
 
@@ -329,6 +345,27 @@
   <div class="log" id="log">
     <p class="l l-dim">── Listo. Presiona Iniciar para comenzar ──</p>
   </div>
+</div>
+
+<!-- ═══════ TOP MUNDIAL ═══════ -->
+<div class="tab-panel" id="tab-top">
+  <div class="top-controls">
+    <label for="topLimit">Puesto máximo</label>
+    <select id="topLimit"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option></select>
+    <button class="btn btn-start" id="topStart">Buscar / actualizar</button>
+    <button class="btn btn-stop" id="topCancel" disabled>Detener</button>
+    <button class="btn btn-clear" id="topExport" disabled>Guardar Excel</button>
+    <button class="btn btn-clear" id="topOpen" disabled>Abrir Excel</button>
+  </div>
+  <div class="top-status" id="topStatus">Configura el OAuth de osu! en Configuración y comienza la búsqueda.</div>
+  <div class="top-table-wrap">
+    <table class="top-table" aria-label="Puestos mundiales en mapas jugados">
+      <thead><tr><th>Puesto</th><th>Mapa</th><th>Estado</th><th>Rango</th><th>Accuracy</th><th>100</th><th>50</th><th>Misses</th><th>PP</th><th>Jugadas</th><th>Comprobado</th><th>Enlace</th></tr></thead>
+      <tbody id="topRows"></tbody>
+    </table>
+    <p class="top-empty" id="topEmpty">Todavía no hay puestos verificados en la caché.</p>
+  </div>
+  <div class="top-status top-note">La búsqueda consulta un mapa cada 2,5 s como máximo. Puede durar horas. Los puestos reflejan la última comprobación indicada; osu! no ofrece cambios incrementales de rankings.</div>
 </div>
 
 <!-- ═══════ CONFIG TAB ═══════ -->
@@ -352,6 +389,15 @@
           Entra a <em>osu.ppy.sh</em> → tu avatar (arriba a la derecha) → <em>Configuración</em> → baja hasta <em>API heredada</em> → clic en <em>Mostrar clave API</em>.<br>
           Si no tienes una, pon cualquier nombre de aplicación y como URL puedes usar <code>https://streamelements.com/dashboard/bot/commands/custom</code>.
         </p>
+      </div>
+      <div class="field">
+        <label>OAuth Client ID (API v2, búsqueda Top mundial)</label>
+        <input type="text" id="osuClientId" placeholder="ID de tu aplicación OAuth de osu!">
+      </div>
+      <div class="field">
+        <label>OAuth Client Secret (API v2)</label>
+        <input type="password" id="osuClientSecret" placeholder="Secret de tu aplicación OAuth de osu!">
+        <p class="hint">La clave API heredada sigue usándose para el bot. Para buscar puestos, registra una aplicación OAuth en osu! y guarda aquí su Client ID y Client Secret. Se almacenan solo en config.json local.</p>
       </div>
     </div>
 
@@ -441,13 +487,14 @@
 <div class="toast" id="toast"></div>
 
 <script src="gui-log.js"></script>
+<script src="top-ui.js"></script>
 <script>
-  const TEXT_FIELDS    = ['username', 'osuApiKey', 'channelId', 'streamElementsToken', 'commandName'];
+  const TEXT_FIELDS    = ['username', 'osuApiKey', 'osuClientId', 'osuClientSecret', 'channelId', 'streamElementsToken', 'commandName'];
   const DISPLAY_FIELDS = ['username', 'worldRank', 'nationalRank', 'pp', 'accuracy', 'level', 'playcount', 'grades', 'hoursPlayed'];
 
   // ── Tabs ────────────────────────────────────────────────────────────────────
   function switchTab(name) {
-    ['bot', 'config'].forEach(t => {
+    ['bot', 'top', 'config'].forEach(t => {
       document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
       document.getElementById('tab-' + t).classList.toggle('active', t === name);
     });
@@ -467,6 +514,7 @@
       const el = document.getElementById('disp_' + f);
       if (el) el.checked = (d[f] !== false);
     });
+    window.topView.refresh();
   }
 
   function toggleApiKey() {
@@ -503,7 +551,7 @@
     if (!cfg.streamElementsToken) { toast('❌ Ingresa el JWT Token de StreamElements', true); return; }
 
     const res = await window.api.saveConfig(cfg);
-    if (res.ok) toast('✅ Configuración guardada');
+    if (res.ok) { toast('✅ Configuración guardada'); window.topView.refresh(); }
     else        toast('❌ Error: ' + res.error, true);
   }
 

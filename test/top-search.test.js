@@ -1,0 +1,140 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const ExcelJS = require('exceljs');
+const { createTopSearch, cachePath, scoreDetails } = require('../top-search');
+
+function item(id, status = 'ranked', mode = 'osu') {
+  return { count: 3, beatmap: { id, status, mode, version: `Dif ${id}` },
+    beatmapset: { artist: 'Artista', title: `Canción ${id}` } };
+}
+
+function response(data) { return { data }; }
+
+function fakeHttp(calls, { rank1 = 12, rank2 = 77, failMap2 = false } = {}) {
+  return async options => {
+    calls.push({ url: options.url, params: options.params });
+    if (options.url.endsWith('/oauth/token')) return response({ access_token: 'private-token', expires_in: 3600 });
+    if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
+    if (options.url.includes('/most_played')) return response([item(1), item(2, 'loved'), item(3, 'pending'), item(4, 'ranked', 'taiko')]);
+    if (options.url.includes('/beatmaps/1/')) return response({ position: rank1, score: {
+      id: 123, rank: 'S', accuracy: 0.9865, pp: 234.56,
+      statistics: { ok: 12, meh: 3, miss: 1 },
+    } });
+    if (options.url.includes('/beatmaps/2/')) {
+      if (failMap2) throw Object.assign(new Error('rate limit'), { response: { status: 429 } });
+      return response({ position: rank2, score: { id: 456, rank: 'A', accuracy: 0.9,
+        pp: null, statistics: { ok: 20, meh: 5, miss: 4 } } });
+    }
+    throw new Error(`Unexpected request: ${options.url}`);
+  };
+}
+
+test('fetches ranked and loved osu maps, caches results, filters positions, and writes Excel', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const calls = [];
+  let now = Date.parse('2026-12-11T12:00:00Z');
+  const search = createTopSearch({ cacheDir: dir, http: fakeHttp(calls), clock: () => now, gapMs: 0 });
+  const args = { username: 'Silu Six', clientId: 'client-id', clientSecret: 'private-secret' };
+  const first = await search.run(args);
+  assert.deepEqual({ discovered: first.discovered, eligible: first.eligible, checked: first.checked, top50: first.top50 },
+    { discovered: 4, eligible: 2, checked: 2, top50: 1 });
+  assert.equal(first.rows[0].title, 'Artista - Canción 1 [Dif 1]');
+  assert.equal(first.rows[0].accuracy, 0.9865);
+  assert.equal(first.rows[0].count100, 12);
+  assert.equal(first.rows[0].count50, 3);
+  assert.equal(first.rows[0].misses, 1);
+  assert.equal(first.rows[0].url, 'https://osu.ppy.sh/beatmaps/1');
+  assert.equal(search.cached('Silu Six', 100).rows.length, 2);
+  assert.equal(calls.filter(call => call.url.includes('/scores/users/')).length, 2);
+  assert.ok(!fs.readFileSync(cachePath(dir, 'Silu Six'), 'utf8').includes('private-secret'));
+  assert.ok(!fs.readFileSync(cachePath(dir, 'Silu Six'), 'utf8').includes('private-token'));
+
+  await search.run(args);
+  assert.equal(calls.filter(call => call.url.includes('/scores/users/')).length, 2,
+    'a second request within the cache lifetime must not sweep maps again');
+
+  const output = await search.exportExcel('Silu Six', 100);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(output);
+  assert.equal(book.worksheets[0].rowCount, 3);
+  assert.equal(book.worksheets[0].getCell('A2').value, 12);
+  assert.equal(book.worksheets[0].getCell('E2').value, 98.65);
+  assert.equal(book.worksheets[0].getCell('L2').value.hyperlink, 'https://osu.ppy.sh/beatmaps/1');
+
+  now += 25 * 60 * 60 * 1000;
+  await search.run(args);
+  assert.equal(calls.filter(call => call.url.includes('/beatmaps/1/')).length, 2,
+    'previous top 50 is refreshed daily');
+  assert.equal(calls.filter(call => call.url.includes('/beatmaps/2/')).length, 2,
+    'other visible positions are also refreshed daily');
+});
+
+test('HTTP 429 stops the scan, preserves progress, and a later run resumes only missing maps', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const calls = [];
+  const args = { username: 'Silu Six', clientId: 'client-id', clientSecret: 'private-secret' };
+  const first = createTopSearch({ cacheDir: dir, http: fakeHttp(calls, { failMap2: true }), gapMs: 0 });
+  await assert.rejects(first.run(args), /HTTP 429/);
+  assert.equal(first.cached('Silu Six').checked, 1);
+  const second = createTopSearch({ cacheDir: dir, http: fakeHttp(calls), gapMs: 0 });
+  const result = await second.run(args);
+  assert.equal(result.checked, 2);
+  assert.equal(calls.filter(call => call.url.includes('/beatmaps/1/')).length, 1);
+});
+
+test('score parsing preserves zero counts and missing PP', () => {
+  assert.deepEqual(scoreDetails({ id: 1, rank: 'SS', accuracy: 1, pp: null,
+    statistics: { count_100: 0, count_50: 0, count_miss: 0 } }),
+  { scoreId: 1, grade: 'SS', accuracy: 1, count100: 0, count50: 0, misses: 0, pp: null });
+});
+
+test('paginates most_played until a short page and skips non-ranking maps', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const offsets = [];
+  const http = async options => {
+    if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
+    if (options.url.includes('/most_played')) {
+      offsets.push(options.params.offset);
+      return response(options.params.offset === 0
+        ? Array.from({ length: 50 }, (_, i) => item(i + 1, 'pending'))
+        : [item(51, 'loved')]);
+    }
+    if (options.url.includes('/beatmaps/51/')) return response({ position: 3,
+      score: { id: 5, rank: 'A', accuracy: 0.95, statistics: {} } });
+    throw new Error(`Unexpected request ${options.url}`);
+  };
+  const search = createTopSearch({ cacheDir: dir, http, gapMs: 0 });
+  const result = await search.run({ username: 'Silu Six', clientId: '1', clientSecret: 'secret' });
+  assert.deepEqual(offsets, [0, 50]);
+  assert.equal(result.discovered, 51);
+  assert.equal(result.checked, 1);
+  assert.equal(result.rows[0].position, 3);
+});
+
+test('paces every API call, including OAuth, below the configured request rate', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let now = 100000;
+  const startedAt = [];
+  const http = async options => {
+    startedAt.push(now);
+    if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
+    if (options.url.includes('/most_played')) return response([item(1)]);
+    return response({ position: 25, score: { id: 1, rank: 'S', accuracy: 0.98, statistics: {} } });
+  };
+  const search = createTopSearch({ cacheDir: dir, http, clock: () => now,
+    sleep: async ms => { now += ms; }, gapMs: 2500 });
+  await search.run({ username: 'Silu Six', clientId: '1', clientSecret: 'secret' });
+  assert.equal(startedAt.length, 4);
+  assert.deepEqual(startedAt.slice(1).map((time, index) => time - startedAt[index]), [2500, 2500, 2500]);
+});
