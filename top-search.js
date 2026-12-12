@@ -16,6 +16,7 @@ const PAGE_SIZE = 50;
 const VALID_LIMITS = new Set([50, 100, 200, 250, 500]);
 const VALID_MODES = new Set(['osu', 'taiko', 'fruits', 'mania']);
 const VALID_RANKINGS = new Set(['classic', 'combined']);
+const DEFAULT_RANKING = 'combined';
 
 function validateSelection(limit, mode, ranking) {
   if (!VALID_LIMITS.has(limit)) throw new RangeError('Filtro de puesto no válido');
@@ -79,25 +80,36 @@ function scoreDetails(score) {
   };
 }
 
-function rowsFromCache(cache, limit = 50, mode = 'osu', ranking = 'classic') {
+function isInTop(check, limit) {
+  return check?.score && Number.isInteger(check.position) && check.position >= 1 && check.position <= limit;
+}
+
+function rowsFromCache(cache, limit = 50, mode = 'osu', ranking = DEFAULT_RANKING) {
   validateSelection(limit, mode, ranking);
   return Object.values(cache.maps)
     .filter(map => isEligible(map, mode))
     .map(map => ({ map, check: getCheck(map, mode, ranking) }))
-    .filter(({ check }) => check && Number.isInteger(check.position) && check.position >= 1 &&
-      check.position <= limit && check.score)
+    .filter(({ check }) => isInTop(check, limit))
     .sort((a, b) => a.check.position - b.check.position || a.map.title.localeCompare(b.map.title, 'es'))
     .map(({ map, check }) => ({ beatmapId: map.beatmapId, title: map.title, status: map.status,
       plays: map.plays, position: check.position, checkedAt: check.checkedAt,
       url: `https://osu.ppy.sh/beatmaps/${map.beatmapId}`, ...check.score }));
 }
 
-function summary(cache, mode = 'osu', ranking = 'classic') {
+function summary(cache, mode, ranking, limit) {
   const maps = Object.values(cache.maps);
   const eligible = maps.filter(map => isEligible(map, mode));
+  let checked = 0;
+  let top50 = 0;
+  let topCount = 0;
+  for (const map of eligible) {
+    const check = getCheck(map, mode, ranking);
+    if (check?.checkedAt) checked++;
+    if (isInTop(check, 50)) top50++;
+    if (isInTop(check, limit)) topCount++;
+  }
   return { username: cache.username, userId: cache.userId, mode, ranking, discovered: maps.length,
-    eligible: eligible.length, checked: eligible.filter(map => getCheck(map, mode, ranking)?.checkedAt).length,
-    top50: rowsFromCache(cache, 50, mode, ranking).length, discoveryComplete: cache.discoveryComplete,
+    eligible: eligible.length, checked, top50, topCount, discoveryComplete: cache.discoveryComplete,
     updatedAt: cache.updatedAt };
 }
 
@@ -147,12 +159,7 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
         'x-api-version': '20220705' } });
   }
 
-  function report(cache, mode, ranking, limit, stage, detail = '') {
-    onProgress({ ...summary(cache, mode, ranking), topCount: rowsFromCache(cache, limit, mode, ranking).length,
-      stage, detail });
-  }
-
-  async function run({ username, clientId, clientSecret, limit = 50, mode = 'osu', ranking = 'classic' } = {}) {
+  async function run({ username, clientId, clientSecret, limit = 50, mode = 'osu', ranking = DEFAULT_RANKING } = {}) {
     validateSelection(limit, mode, ranking);
     if (active) throw new Error('Ya hay una búsqueda en curso');
     if (!username?.trim() || !clientId || !clientSecret) {
@@ -163,9 +170,15 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     const file = cachePath(cacheDir, username);
     const cache = loadCache(file, username);
     let pendingScoreWrites = 0;
+    function report(stage, detail = '', includeRows = false) {
+      const progress = { ...summary(cache, mode, ranking, limit), stage, detail };
+      if (includeRows) progress.rows = rowsFromCache(cache, limit, mode, ranking);
+      onProgress(progress);
+    }
+
     const task = (async () => {
         if (!cache.userId) {
-          report(cache, mode, ranking, limit, 'usuario');
+          report('usuario');
           const { data } = await get(`/users/@${encodeURIComponent(username.trim())}/osu`);
           if (!Number.isInteger(data?.id)) throw new Error('Usuario de osu! no encontrado');
           cache.userId = data.id;
@@ -181,7 +194,7 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
           }
           const seenThisPass = new Set();
           while (!cache.discoveryComplete) {
-            report(cache, mode, ranking, limit, 'mapas', `Página ${Math.floor(cache.discoveryOffset / PAGE_SIZE) + 1}`);
+            report('mapas', `Página ${Math.floor(cache.discoveryOffset / PAGE_SIZE) + 1}`);
             const { data } = await get(`/users/${cache.userId}/beatmapsets/most_played`,
               { limit: PAGE_SIZE, offset: cache.discoveryOffset });
             if (!Array.isArray(data)) throw new Error('Respuesta de mapas no válida');
@@ -215,10 +228,12 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
             clock() - Date.parse(check.checkedAt) >=
               (check.position && check.position <= 500 ? VISIBLE_TTL_MS : OTHER_TTL_MS);
         });
+        const mapDetail = i => `${i + 1}/${due.length}: ${due[i].title}`;
+        if (due.length) report('puestos', mapDetail(0), true);
         for (let i = 0; i < due.length; i++) {
           if (cancelled) throw new Error('Búsqueda cancelada');
           const map = due[i];
-          report(cache, mode, ranking, limit, 'puestos', `${i + 1}/${due.length}: ${map.title}`);
+          const previous = getCheck(map, mode, ranking);
           const check = { position: null, score: null, checkedAt: null, playVersion: map.playVersion || 0 };
           try {
             const { data } = await get(`/beatmaps/${map.beatmapId}/scores/users/${cache.userId}`,
@@ -237,10 +252,13 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
             saveCache(file, cache);
             pendingScoreWrites = 0;
           }
+          // Publish changes from memory before the next request or batch write.
+          const rowsChanged = isInTop(previous, limit) || isInTop(check, limit);
+          report('puestos', mapDetail(Math.min(i + 1, due.length - 1)), rowsChanged);
         }
         if (pendingScoreWrites) { saveCache(file, cache); pendingScoreWrites = 0; }
-        report(cache, mode, ranking, limit, 'completo');
-        return { ...summary(cache, mode, ranking), rows: rowsFromCache(cache, limit, mode, ranking) };
+        report('completo');
+        return { ...summary(cache, mode, ranking, limit), rows: rowsFromCache(cache, limit, mode, ranking) };
     })();
     active = task;
     try { return await task; }
@@ -252,14 +270,14 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     }
   }
 
-  function cached(username, limit = 50, mode = 'osu', ranking = 'classic') {
+  function cached(username, limit = 50, mode = 'osu', ranking = DEFAULT_RANKING) {
     validateSelection(limit, mode, ranking);
     if (!username?.trim()) return null;
     const cache = loadCache(cachePath(cacheDir, username), username);
-    return { ...summary(cache, mode, ranking), rows: rowsFromCache(cache, limit, mode, ranking) };
+    return { ...summary(cache, mode, ranking, limit), rows: rowsFromCache(cache, limit, mode, ranking) };
   }
 
-  async function exportExcel(username, limit = 50, mode = 'osu', ranking = 'classic') {
+  async function exportExcel(username, limit = 50, mode = 'osu', ranking = DEFAULT_RANKING) {
     const snapshot = cached(username, limit, mode, ranking);
     if (!snapshot || !snapshot.rows.length) throw new Error('No hay resultados para exportar');
     const workbook = new ExcelJS.Workbook();

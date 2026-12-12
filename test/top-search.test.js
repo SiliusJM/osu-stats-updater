@@ -76,6 +76,39 @@ test('fetches ranked and loved osu maps, caches results, filters positions, and 
     'other visible positions are also refreshed daily');
 });
 
+test('publishes new and removed Top rows before the next request or cache flush', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const username = 'Silu Six';
+  const args = { username, clientId: 'client-id', clientSecret: 'private-secret' };
+  let now = Date.parse('2026-12-11T12:00:00Z');
+  let expectedPositions = [12];
+  let rank1 = 12;
+  const events = [];
+  let observedWhileRunning = 0;
+  const search = createTopSearch({
+    cacheDir: dir, clock: () => now, gapMs: 0, onProgress: event => events.push(event),
+    async http(options) {
+      if (options.url.includes('/scores/users/')) assert.equal(options.params.legacy_only, 0);
+      if (options.url.includes('/beatmaps/2/')) {
+        const latest = events.at(-1);
+        assert.equal(latest.stage, 'puestos');
+        assert.equal(latest.topCount, expectedPositions.length);
+        assert.deepEqual(latest.rows.map(row => row.position), expectedPositions);
+        assert.notDeepEqual(search.cached(username).rows.map(row => row.position), expectedPositions);
+        observedWhileRunning++;
+      }
+      return fakeHttp([], { rank1, rank2: 40 })(options);
+    },
+  });
+  await search.run(args);
+  now += 25 * 60 * 60 * 1000;
+  rank1 = 81;
+  expectedPositions = [40];
+  await search.run(args);
+  assert.equal(observedWhileRunning, 2);
+});
+
 test('HTTP 429 stops the scan, preserves progress, and a later run resumes only missing maps', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

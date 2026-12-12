@@ -12,6 +12,8 @@
     S: 'S', A: 'A', B: 'B', C: 'C', D: 'D',
   };
   let working = false;
+  let stopping = false;
+  let refreshVersion = 0;
   let excelPath = null;
 
   function selection() {
@@ -76,10 +78,9 @@
     ];
   }
 
-  function render(snapshot) {
+  function renderRows(rows) {
     const body = byId('topRows');
     body.replaceChildren();
-    const rows = snapshot?.rows || [];
     for (const item of rows) {
       const tr = document.createElement('tr');
       textCell(tr, `#${item.position}`);
@@ -90,9 +91,9 @@
       textCell(tr, item.count100);
       textCell(tr, item.count50);
       textCell(tr, item.misses);
-      textCell(tr, item.pp == null ? null : item.pp.toFixed(2));
+      const pp = textCell(tr, item.pp == null ? null : Math.trunc(item.pp));
+      if (item.pp != null) pp.title = String(item.pp);
       textCell(tr, item.plays);
-      textCell(tr, formatDate(item.checkedAt));
       const linkCell = document.createElement('td');
       const link = document.createElement('a');
       link.href = item.url;
@@ -110,6 +111,11 @@
     byId('topEmpty').hidden = rows.length > 0;
     byId('topExport').disabled = working || rows.length === 0;
     byId('topOpen').disabled = working || !excelPath;
+  }
+
+  function render(snapshot) {
+    const rows = snapshot?.rows || [];
+    renderRows(rows);
     if (snapshot) {
       statusLines([
         ...metrics(snapshot, rows.length),
@@ -120,7 +126,9 @@
   }
 
   function setWorking(value) {
+    if (value) refreshVersion++;
     working = value;
+    stopping = false;
     byId('topStart').disabled = value;
     byId('topCancel').disabled = !value;
     byId('topLimit').disabled = value;
@@ -131,8 +139,11 @@
   }
 
   async function refresh() {
+    if (working) return;
+    const version = ++refreshVersion;
     const { limit, mode, ranking } = selection();
-    render(await window.api.topCached(limit, mode, ranking));
+    const snapshot = await window.api.topCached(limit, mode, ranking);
+    if (version === refreshVersion && !working) render(snapshot);
   }
 
   for (const id of ['topLimit', 'topMode', 'topRanking']) {
@@ -157,8 +168,10 @@
     } finally { setWorking(false); }
   });
   byId('topCancel').addEventListener('click', async () => {
+    stopping = true;
+    byId('topCancel').disabled = true;
     await window.api.topCancel();
-    statusLines(['Deteniendo después de la petición actual...', 'El avance queda guardado.']);
+    if (stopping) statusLines(['Deteniendo después de la petición actual...', 'El avance queda guardado.']);
   });
   byId('topExport').addEventListener('click', async () => {
     const { limit, mode, ranking } = selection();
@@ -178,6 +191,9 @@
   });
   byId('topExcelPath').addEventListener('click', event => event.target.select());
   window.api.onTopProgress(progress => {
+    if (!working) return;
+    if (progress.rows) renderRows(progress.rows);
+    if (stopping) return;
     const lines = metrics(progress, progress.topCount);
     if (progress.stage === 'puestos') lines.unshift(`Buscando puestos · ${progress.detail.split(':', 1)[0]}`);
     else if (progress.stage === 'mapas') lines.unshift(`Buscando mapas · ${progress.detail}`);

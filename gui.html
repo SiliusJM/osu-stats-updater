@@ -134,7 +134,7 @@
     .top-path-row input { flex: 1; min-width: 0; padding: 7px; border: 1px solid #333355; border-radius: 6px; background: #09091a; color: #ddd; user-select: text; }
     .top-note { color: #7777aa; }
     .top-table-wrap { flex: 1; overflow: auto; }
-    .top-table { border-collapse: collapse; width: 100%; min-width: 1100px; font-size: 12px; }
+    .top-table { border-collapse: collapse; width: 100%; min-width: 800px; font-size: 12px; }
     .top-table th, .top-table td { border-bottom: 1px solid #222244; padding: 9px 11px; text-align: left; white-space: nowrap; }
     .top-table th { background: #13132b; color: #bd93f9; position: sticky; top: 0; z-index: 1; }
     .top-table td.map-name { min-width: 240px; max-width: 350px; white-space: normal; overflow-wrap: anywhere; user-select: text; cursor: text; }
@@ -361,7 +361,7 @@
     <label for="topMode">Modo</label>
     <select id="topMode"><option value="osu">osu!standard</option><option value="taiko">osu!taiko</option><option value="fruits">osu!catch</option><option value="mania">osu!mania</option></select>
     <label for="topRanking">Tabla</label>
-    <select id="topRanking"><option value="classic">Clásica</option><option value="combined">Clásica + lazer</option></select>
+    <select id="topRanking"><option value="combined">Clásica + lazer</option><option value="classic">Clásica</option></select>
     <label for="topLimit">Puesto máximo</label>
     <select id="topLimit"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option></select>
     <button class="btn btn-start" id="topStart">Buscar / actualizar</button>
@@ -374,12 +374,12 @@
   <div class="top-path-row" id="topPathRow" hidden><label for="topExcelPath">Excel guardado:</label><input id="topExcelPath" readonly aria-label="Ruta del Excel guardado"></div>
   <div class="top-table-wrap">
     <table class="top-table" aria-label="Puestos mundiales en mapas jugados">
-      <thead><tr><th>Puesto</th><th>Mapa</th><th>Estado</th><th>Rango</th><th>Accuracy</th><th>100</th><th>50</th><th>Misses</th><th>PP</th><th>Jugadas</th><th>Comprobado</th><th>Enlace</th></tr></thead>
+      <thead><tr><th>Puesto</th><th>Mapa</th><th>Estado</th><th>Rango</th><th>Accuracy</th><th>100</th><th>50</th><th>Misses</th><th>PP</th><th>Jugadas</th><th>Enlace</th></tr></thead>
       <tbody id="topRows"></tbody>
     </table>
     <p class="top-empty" id="topEmpty">Todavía no hay puestos verificados en la caché.</p>
   </div>
-  <div class="top-status top-note">La búsqueda consulta un mapa cada 2,5 s como máximo. Puede durar horas. Los puestos reflejan la última comprobación indicada; osu! no ofrece cambios incrementales de rankings.</div>
+  <div class="top-status top-note">La búsqueda consulta un mapa cada 2,5 s como máximo. Puede durar horas. Los puestos reflejan el resultado de la última consulta de cada mapa.</div>
 </div>
 
 <!-- ═══════ CONFIG TAB ═══════ -->
