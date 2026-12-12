@@ -361,7 +361,7 @@
     <label for="topMode">Modo</label>
     <select id="topMode"><option value="osu">osu!standard</option><option value="taiko">osu!taiko</option><option value="fruits">osu!catch</option><option value="mania">osu!mania</option></select>
     <label for="topRanking">Tabla</label>
-    <select id="topRanking"><option value="combined">Clásica + lazer</option><option value="classic">Clásica</option></select>
+    <select id="topRanking"><option value="classic">Clásica</option><option value="combined">Clásica + lazer</option></select>
     <label for="topLimit">Puesto máximo</label>
     <select id="topLimit"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option></select>
     <button class="btn btn-start" id="topStart">Buscar / actualizar</button>
@@ -379,7 +379,7 @@
     </table>
     <p class="top-empty" id="topEmpty">Todavía no hay puestos verificados en la caché.</p>
   </div>
-  <div class="top-status top-note">La búsqueda consulta un mapa cada 2,5 s como máximo. Puede durar horas. Los puestos reflejan el resultado de la última consulta de cada mapa.</div>
+  <div class="top-status top-note">La búsqueda deja al menos 2,5 s entre peticiones a osu! (hasta 24 por minuto). Puede durar horas. Cada puesto refleja la última consulta del mapa.</div>
 </div>
 
 <!-- ═══════ CONFIG TAB ═══════ -->
@@ -523,7 +523,6 @@
   async function loadConfig() {
     const cfg = await window.api.loadConfig();
     document.getElementById('mode').value = cfg.mode || 'osu';
-    document.getElementById('topMode').value = cfg.mode || 'osu';
     TEXT_FIELDS.forEach(f => {
       const el = document.getElementById(f);
       if (el && cfg[f] != null) el.value = cfg[f];

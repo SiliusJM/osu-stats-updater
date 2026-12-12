@@ -42,6 +42,8 @@ test('fetches ranked and loved osu maps, caches results, filters positions, and 
   const search = createTopSearch({ cacheDir: dir, http: fakeHttp(calls), clock: () => now, gapMs: 0 });
   const args = { username: 'Silu Six', clientId: 'client-id', clientSecret: 'private-secret' };
   const first = await search.run(args);
+  assert.equal(first.mode, 'osu');
+  assert.equal(first.ranking, 'classic');
   assert.deepEqual({ discovered: first.discovered, eligible: first.eligible, checked: first.checked, top50: first.top50 },
     { discovered: 4, eligible: 2, checked: 2, top50: 1 });
   assert.equal(first.rows[0].title, 'Artista - Canción 1 [Dif 1]');
@@ -51,7 +53,8 @@ test('fetches ranked and loved osu maps, caches results, filters positions, and 
   assert.equal(first.rows[0].misses, 1);
   assert.equal(first.rows[0].url, 'https://osu.ppy.sh/beatmaps/1');
   assert.equal(search.cached('Silu Six', 100).rows.length, 2);
-  assert.equal(calls.filter(call => call.url.includes('/scores/users/')).length, 2);
+  assert.deepEqual(calls.filter(call => call.url.includes('/scores/users/')).map(call => call.params),
+    [{ mode: 'osu', legacy_only: 1 }, { mode: 'osu', legacy_only: 1 }]);
   assert.ok(calls.every(call => call.maxRedirects === 0));
   assert.ok(!fs.readFileSync(cachePath(dir, 'Silu Six'), 'utf8').includes('private-secret'));
   assert.ok(!fs.readFileSync(cachePath(dir, 'Silu Six'), 'utf8').includes('private-token'));
@@ -80,7 +83,7 @@ test('publishes new and removed Top rows before the next request or cache flush'
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const username = 'Silu Six';
-  const args = { username, clientId: 'client-id', clientSecret: 'private-secret' };
+  const args = { username, clientId: 'client-id', clientSecret: 'private-secret', ranking: 'combined' };
   let now = Date.parse('2026-12-11T12:00:00Z');
   let expectedPositions = [12];
   let rank1 = 12;
@@ -95,7 +98,7 @@ test('publishes new and removed Top rows before the next request or cache flush'
         assert.equal(latest.stage, 'puestos');
         assert.equal(latest.topCount, expectedPositions.length);
         assert.deepEqual(latest.rows.map(row => row.position), expectedPositions);
-        assert.notDeepEqual(search.cached(username).rows.map(row => row.position), expectedPositions);
+        assert.notDeepEqual(search.cached(username, 50, 'osu', 'combined').rows.map(row => row.position), expectedPositions);
         observedWhileRunning++;
       }
       return fakeHttp([], { rank1, rank2: 40 })(options);
@@ -239,7 +242,7 @@ test('paces every API call, including OAuth, below the configured request rate',
     return response({ position: 25, score: { id: 1, rank: 'S', accuracy: 0.98, statistics: {} } });
   };
   const search = createTopSearch({ cacheDir: dir, http, clock: () => now,
-    sleep: async ms => { now += ms; }, gapMs: 2500 });
+    sleep: async ms => { now += ms; } });
   await search.run({ username: 'Silu Six', clientId: '1', clientSecret: 'secret' });
   assert.equal(startedAt.length, 4);
   assert.deepEqual(startedAt.slice(1).map((time, index) => time - startedAt[index]), [2500, 2500, 2500]);

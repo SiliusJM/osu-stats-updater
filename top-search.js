@@ -16,7 +16,7 @@ const PAGE_SIZE = 50;
 const VALID_LIMITS = new Set([50, 100, 200, 250, 500]);
 const VALID_MODES = new Set(['osu', 'taiko', 'fruits', 'mania']);
 const VALID_RANKINGS = new Set(['classic', 'combined']);
-const DEFAULT_RANKING = 'combined';
+const DEFAULT_RANKING = 'classic';
 
 function validateSelection(limit, mode, ranking) {
   if (!VALID_LIMITS.has(limit)) throw new RangeError('Filtro de puesto no válido');
