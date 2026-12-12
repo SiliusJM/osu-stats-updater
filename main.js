@@ -59,6 +59,8 @@ function createWindow() {
   if (process.platform === 'win32') {
     win.setAppDetails({ appId: APP_USER_MODEL_ID, appIconPath: APP_ICON_PATH, appIconIndex: 0 });
   }
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
   win.setMenuBarVisibility(false);
   win.loadFile('gui.html');
   win.on('closed', () => {
@@ -113,7 +115,7 @@ ipcMain.handle('test-connection', async () => {
   const results = { osu: null, se: null };
   try {
     const { data } = await axios.get('https://osu.ppy.sh/api/get_user', {
-      params: { k: cfg.osuApiKey, u: cfg.username, m: 0 }, timeout: 10000,
+      params: { k: cfg.osuApiKey, u: cfg.username, m: { osu: 0, taiko: 1, fruits: 2, mania: 3 }[cfg.mode] }, timeout: 10000, maxRedirects: 0,
     });
     if (Array.isArray(data) && data.length > 0) results.osu = { ok: true, msg: `Usuario encontrado: ${data[0].username}` };
     else results.osu = { ok: false, msg: `Usuario "${cfg.username}" no encontrado` };
@@ -122,7 +124,7 @@ ipcMain.handle('test-connection', async () => {
   }
   try {
     const { data } = await axios.get(`https://api.streamelements.com/kappa/v2/bot/commands/${cfg.channelId}`, {
-      headers: { Authorization: `Bearer ${cfg.streamElementsToken}`, Accept: 'application/json' }, timeout: 10000,
+      headers: { Authorization: `Bearer ${cfg.streamElementsToken}`, Accept: 'application/json' }, timeout: 10000, maxRedirects: 0,
     });
     const count = Array.isArray(data) ? data.length : (data.docs?.length ?? 0);
     results.se = { ok: true, msg: `Conectado — ${count} comandos encontrados` };
@@ -132,23 +134,29 @@ ipcMain.handle('test-connection', async () => {
   return results;
 });
 
-ipcMain.handle('top-cached', (_, limit) => topSearch.cached(readConfig().username, limit));
-ipcMain.handle('top-start', async (_, limit) => {
+ipcMain.handle('top-cached', (_, limit, mode, ranking) => topSearch.cached(readConfig().username, limit, mode, ranking));
+ipcMain.handle('top-start', async (_, limit, mode, ranking) => {
   const { username, osuClientId, osuClientSecret } = readConfig();
   try {
-    await topSearch.run({ username, clientId: osuClientId, clientSecret: osuClientSecret });
-    const result = topSearch.cached(username, limit);
-    if (result.rows.length) result.excelPath = await topSearch.exportExcel(username, limit);
+    await topSearch.run({ username, clientId: osuClientId, clientSecret: osuClientSecret, limit, mode, ranking });
+    const result = topSearch.cached(username, limit, mode, ranking);
+    if (result.rows.length) result.excelPath = await topSearch.exportExcel(username, limit, mode, ranking);
     return { ok: true, ...result };
   } catch (error) {
-    return { ok: false, error: error.message, cached: topSearch.cached(username) };
+    return { ok: false, error: error.message, cached: topSearch.cached(username, limit, mode, ranking) };
   }
 });
 ipcMain.handle('top-cancel', () => { topSearch.cancel(); return { ok: true }; });
-ipcMain.handle('top-export', async (_, limit) => {
+ipcMain.handle('top-export', async (_, limit, mode, ranking) => {
   try {
-    return { ok: true, path: await topSearch.exportExcel(readConfig().username, limit) };
+    return { ok: true, path: await topSearch.exportExcel(readConfig().username, limit, mode, ranking) };
   } catch (error) { return { ok: false, error: error.message }; }
+});
+ipcMain.handle('top-open-folder', async () => {
+  const dir = path.join(app.getPath('userData'), 'top-search');
+  if (!fs.existsSync(dir)) return { ok: false, error: 'Todavía no hay archivos de búsqueda' };
+  const error = await shell.openPath(dir);
+  return error ? { ok: false, error } : { ok: true };
 });
 ipcMain.handle('top-open-excel', async (_, file) => {
   const dir = path.join(app.getPath('userData'), 'top-search');

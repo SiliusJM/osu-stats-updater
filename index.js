@@ -9,6 +9,11 @@ const DEFAULT_POLL_INTERVAL = 60000;
 const MIN_POLL_INTERVAL = 10000;
 const MAX_POLL_INTERVAL = 3600000;
 const SE_BASE = 'https://api.streamelements.com/kappa/v2';
+const MODE_IDS = { osu: 0, taiko: 1, fruits: 2, mania: 3 };
+const botDateFormat = new Intl.DateTimeFormat('es-EC', {
+  day: '2-digit', month: '2-digit', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
+});
 
 function normalizeConfig(value) {
   const config = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
@@ -17,6 +22,7 @@ function normalizeConfig(value) {
     interval >= MIN_POLL_INTERVAL && interval <= MAX_POLL_INTERVAL
     ? interval
     : DEFAULT_POLL_INTERVAL;
+  config.mode = Object.hasOwn(MODE_IDS, config.mode) ? config.mode : 'osu';
   return config;
 }
 
@@ -70,7 +76,7 @@ function createUpdater({ config: rawConfig, http = axios, logger = console, setT
 
   async function fetchOsuStats() {
     const { data } = await http.get('https://osu.ppy.sh/api/get_user', {
-      params: { k: config.osuApiKey, u: config.username, m: 0 }, timeout: 15000,
+      params: { k: config.osuApiKey, u: config.username, m: MODE_IDS[config.mode] }, timeout: 15000, maxRedirects: 0,
     });
     if (!Array.isArray(data) || data.length === 0) throw new Error(`Usuario "${config.username}" no encontrado en osu!`);
     const u = data[0];
@@ -90,7 +96,7 @@ function createUpdater({ config: rawConfig, http = axios, logger = console, setT
   }
 
   async function findCommand() {
-    const { data } = await http.get(`${SE_BASE}/bot/commands/${config.channelId}`, { headers: headers(), timeout: 10000 });
+    const { data } = await http.get(`${SE_BASE}/bot/commands/${config.channelId}`, { headers: headers(), timeout: 10000, maxRedirects: 0 });
     const list = Array.isArray(data) ? data : (data.docs ?? []);
     const command = list.find(item => item.command === config.commandName) ?? null;
     cachedCommandId = command?._id ?? null;
@@ -99,7 +105,7 @@ function createUpdater({ config: rawConfig, http = axios, logger = console, setT
 
   async function getCommand(id) {
     const { data } = await http.get(`${SE_BASE}/bot/commands/${config.channelId}/${id}`, {
-      headers: headers(), timeout: 10000,
+      headers: headers(), timeout: 10000, maxRedirects: 0,
     });
     return data;
   }
@@ -107,13 +113,13 @@ function createUpdater({ config: rawConfig, http = axios, logger = console, setT
   async function createCommand(reply) {
     const { data } = await http.post(`${SE_BASE}/bot/commands/${config.channelId}`, {
       command: config.commandName, reply, enabled: true, cost: 0, cooldown: { global: 5, user: 0 },
-    }, { headers: headers(), timeout: 10000 });
+    }, { headers: headers(), timeout: 10000, maxRedirects: 0 });
     return data;
   }
 
   async function putCommand(existing, reply) {
     const { data } = await http.put(`${SE_BASE}/bot/commands/${config.channelId}/${existing._id}`,
-      { ...existing, command: config.commandName, reply }, { headers: headers(), timeout: 10000 });
+      { ...existing, command: config.commandName, reply }, { headers: headers(), timeout: 10000, maxRedirects: 0 });
     return data;
   }
 
@@ -194,7 +200,7 @@ function createUpdater({ config: rawConfig, http = axios, logger = console, setT
   async function pollOnce() {
     if (inFlight) return inFlight;
     const cycle = (async () => {
-      const ts = new Date().toISOString();
+      const ts = botDateFormat.format(new Date());
       try {
         const stats = await fetchOsuStats();
         const message = buildMessage(stats, config);
@@ -213,7 +219,7 @@ function createUpdater({ config: rawConfig, http = axios, logger = console, setT
         return { ...result, message };
       } catch (err) {
         logger.error(`[${ts}] ERROR: ${err.message}`);
-        if (err.response) logger.error(`  HTTP ${err.response.status}:`, JSON.stringify(err.response.data));
+        if (err.response) logger.error(`  HTTP ${err.response.status}`);
         return { error: err };
       }
     })();
@@ -258,6 +264,7 @@ if (require.main === module) {
 function loggerBoot(config) {
   console.log('osu! stats updater started');
   console.log(`  user     : ${config.username}`);
+  console.log(`  mode     : ${config.mode}`);
   console.log(`  command  : !${config.commandName}`);
   console.log(`  interval : ${config.pollInterval / 1000}s`);
   console.log('─'.repeat(50));

@@ -21,8 +21,8 @@ function makeHttp({ rank = '100', command = null, blockOsu = null } = {}) {
   const calls = [];
   return {
     calls,
-    async get(url) {
-      calls.push({ method: 'GET', url });
+    async get(url, options) {
+      calls.push({ method: 'GET', url, options });
       if (url.includes('osu.ppy.sh')) {
         if (blockOsu) await blockOsu;
         return { data: osuData(rank) };
@@ -41,6 +41,19 @@ test('pollInterval accepts only finite numeric values from 10 to 3600 seconds', 
   }
   assert.equal(normalizeConfig({ pollInterval: 10000 }).pollInterval, 10000);
   assert.equal(normalizeConfig({ pollInterval: 3600000 }).pollInterval, 3600000);
+});
+
+test('bot selects one ruleset, works without OAuth v2, and logs a readable 12-hour date', async () => {
+  const http = makeHttp();
+  const logs = [];
+  const updater = createUpdater({ config: { ...baseConfig, mode: 'taiko', osuClientId: '', osuClientSecret: '' },
+    http, logger: { log: line => logs.push(line), error: line => logs.push(line) } });
+  await updater.pollOnce();
+  const osuCall = http.calls.find(call => call.url.includes('osu.ppy.sh'));
+  assert.equal(osuCall.options.params.m, 1);
+  assert.ok(http.calls.filter(call => call.options).every(call => call.options.maxRedirects === 0));
+  assert.match(logs.find(line => line.startsWith('[')), /^\[\d{2}\/\d{2}\/\d{4},? \d{1,2}:\d{2}:\d{2} (?:a\.?\s?m\.?|p\.?\s?m\.?)\]/i);
+  assert.equal(normalizeConfig({ mode: 'unknown' }).mode, 'osu');
 });
 
 test('invalid pollInterval always schedules using the safe 60 second default', async () => {

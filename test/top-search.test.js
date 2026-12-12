@@ -17,7 +17,7 @@ function response(data) { return { data }; }
 
 function fakeHttp(calls, { rank1 = 12, rank2 = 77, failMap2 = false } = {}) {
   return async options => {
-    calls.push({ url: options.url, params: options.params });
+    calls.push({ url: options.url, params: options.params, maxRedirects: options.maxRedirects });
     if (options.url.endsWith('/oauth/token')) return response({ access_token: 'private-token', expires_in: 3600 });
     if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
     if (options.url.includes('/most_played')) return response([item(1), item(2, 'loved'), item(3, 'pending'), item(4, 'ranked', 'taiko')]);
@@ -52,6 +52,7 @@ test('fetches ranked and loved osu maps, caches results, filters positions, and 
   assert.equal(first.rows[0].url, 'https://osu.ppy.sh/beatmaps/1');
   assert.equal(search.cached('Silu Six', 100).rows.length, 2);
   assert.equal(calls.filter(call => call.url.includes('/scores/users/')).length, 2);
+  assert.ok(calls.every(call => call.maxRedirects === 0));
   assert.ok(!fs.readFileSync(cachePath(dir, 'Silu Six'), 'utf8').includes('private-secret'));
   assert.ok(!fs.readFileSync(cachePath(dir, 'Silu Six'), 'utf8').includes('private-token'));
 
@@ -118,6 +119,78 @@ test('paginates most_played until a short page and skips non-ranking maps', asyn
   assert.equal(result.discovered, 51);
   assert.equal(result.checked, 1);
   assert.equal(result.rows[0].position, 3);
+});
+
+test('classic and combined positions stay separate, including the previous cache format', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const username = 'Silu Six';
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  fs.writeFileSync(cachePath(dir, username), JSON.stringify({
+    version: 1, username, userId: 42, discoveryComplete: true,
+    discoveryAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
+    maps: { 5342739: { beatmapId: 5342739, title: 'Akeboshi [Another]', status: 'ranked',
+      mode: 'osu', plays: 22, position: 96, checkedAt: new Date(now).toISOString(),
+      score: { scoreId: 7929890338, grade: 'SH', accuracy: 0.958656, pp: 97.4222 } } },
+  }));
+  const calls = [];
+  const http = async options => {
+    calls.push(options);
+    if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.includes('/scores/users/')) return response({
+      position: options.params.legacy_only === 1 ? 35 : 96,
+      score: { id: 7929890338, rank: 'SH', accuracy: 0.958656, pp: 97.4222 },
+    });
+    throw new Error(`Unexpected request ${options.url}`);
+  };
+  const search = createTopSearch({ cacheDir: dir, http, clock: () => now, gapMs: 0 });
+  assert.equal(search.cached(username, 50, 'osu', 'combined').rows.length, 0);
+  assert.equal(search.cached(username, 100, 'osu', 'combined').rows[0].position, 96);
+  assert.equal(search.cached(username, 50, 'osu', 'classic').rows.length, 0);
+  await search.run({ username, clientId: 'id', clientSecret: 'secret', mode: 'osu', ranking: 'classic' });
+  assert.equal(search.cached(username, 50, 'osu', 'classic').rows[0].position, 35);
+  assert.equal(search.cached(username, 100, 'osu', 'combined').rows[0].position, 96);
+  assert.deepEqual(calls.filter(call => call.url.includes('/scores/users/')).map(call => call.params),
+    [{ mode: 'osu', legacy_only: 1 }]);
+  await search.run({ username, clientId: 'id', clientSecret: 'secret', mode: 'osu', ranking: 'combined' });
+  assert.equal(calls.filter(call => call.url.includes('/scores/users/')).length, 1);
+  const excel = await search.exportExcel(username, 50, 'osu', 'classic');
+  assert.match(path.basename(excel), /osu classic Top 50\.xlsx$/);
+  fs.unlinkSync(excel);
+  assert.equal(search.cached(username, 50, 'osu', 'classic').rows[0].position, 35,
+    'deleting an Excel export must not delete cached scores');
+});
+
+test('mode checks are isolated and a changed play count refreshes only that map', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let now = Date.parse('2026-12-11T12:00:00Z');
+  let discovery = 0;
+  const calls = [];
+  const http = async options => {
+    calls.push(options);
+    if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
+    if (options.url.includes('/most_played')) {
+      discovery++;
+      const standard = item(1, 'ranked', 'osu');
+      standard.count = discovery === 1 ? 3 : 4;
+      return response([standard, item(2, 'loved', 'taiko'), item(3, 'ranked', 'mania')]);
+    }
+    if (options.url.includes('/scores/users/')) return response({ position: 700,
+      score: { id: 1, rank: 'A', accuracy: 0.9, statistics: {} } });
+    throw new Error(`Unexpected request ${options.url}`);
+  };
+  const search = createTopSearch({ cacheDir: dir, http, clock: () => now, gapMs: 0 });
+  const args = { username: 'Silu Six', clientId: 'id', clientSecret: 'secret', ranking: 'classic' };
+  await search.run({ ...args, mode: 'taiko' });
+  assert.deepEqual(calls.filter(call => call.url.includes('/scores/users/')).map(call => call.url.match(/beatmaps\/(\d+)/)[1]), ['1', '2']);
+  assert.ok(calls.filter(call => call.url.includes('/scores/users/')).every(call => call.params.mode === 'taiko'));
+  now += 25 * 60 * 60 * 1000;
+  await search.run({ ...args, mode: 'taiko' });
+  assert.deepEqual(calls.filter(call => call.url.includes('/scores/users/')).map(call => call.url.match(/beatmaps\/(\d+)/)[1]), ['1', '2', '1']);
+  await search.run({ ...args, mode: 'mania' });
+  assert.deepEqual(calls.filter(call => call.url.includes('/scores/users/')).slice(-2).map(call => call.url.match(/beatmaps\/(\d+)/)[1]), ['1', '3']);
 });
 
 test('paces every API call, including OAuth, below the configured request rate', async t => {

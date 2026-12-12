@@ -14,6 +14,29 @@ const VISIBLE_TTL_MS = 24 * 60 * 60 * 1000;
 const OTHER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 50;
 const VALID_LIMITS = new Set([50, 100, 200, 250, 500]);
+const VALID_MODES = new Set(['osu', 'taiko', 'fruits', 'mania']);
+const VALID_RANKINGS = new Set(['classic', 'combined']);
+
+function validateSelection(limit, mode, ranking) {
+  if (!VALID_LIMITS.has(limit)) throw new RangeError('Filtro de puesto no válido');
+  if (!VALID_MODES.has(mode)) throw new RangeError('Modo de juego no válido');
+  if (!VALID_RANKINGS.has(ranking)) throw new RangeError('Tipo de clasificación no válido');
+}
+
+function isEligible(map, mode) {
+  return (map.status === 'ranked' || map.status === 'loved') &&
+    (map.mode === mode || (mode !== 'osu' && map.mode === 'osu'));
+}
+
+function getCheck(map, mode, ranking) {
+  const check = map.checks?.[`${mode}:${ranking}`];
+  if (check) return check;
+  // The original cache contains osu!standard combined rankings in flat fields.
+  if (mode === 'osu' && ranking === 'combined' && map.checkedAt) {
+    return { position: map.position, score: map.score, checkedAt: map.checkedAt, playVersion: 0 };
+  }
+  return null;
+}
 
 function cachePath(cacheDir, username) {
   const key = crypto.createHash('sha256').update(username.trim().toLowerCase()).digest('hex').slice(0, 24);
@@ -56,23 +79,25 @@ function scoreDetails(score) {
   };
 }
 
-function rowsFromCache(cache, limit = 50) {
-  if (!VALID_LIMITS.has(limit)) throw new RangeError('Filtro de puesto no válido');
+function rowsFromCache(cache, limit = 50, mode = 'osu', ranking = 'classic') {
+  validateSelection(limit, mode, ranking);
   return Object.values(cache.maps)
-    .filter(map => (map.status === 'ranked' || map.status === 'loved') && map.mode === 'osu' &&
-      Number.isInteger(map.position) && map.position >= 1 && map.position <= limit && map.score)
-    .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title, 'es'))
-    .map(map => ({ beatmapId: map.beatmapId, title: map.title, status: map.status,
-      plays: map.plays, position: map.position, checkedAt: map.checkedAt,
-      url: `https://osu.ppy.sh/beatmaps/${map.beatmapId}`, ...map.score }));
+    .filter(map => isEligible(map, mode))
+    .map(map => ({ map, check: getCheck(map, mode, ranking) }))
+    .filter(({ check }) => check && Number.isInteger(check.position) && check.position >= 1 &&
+      check.position <= limit && check.score)
+    .sort((a, b) => a.check.position - b.check.position || a.map.title.localeCompare(b.map.title, 'es'))
+    .map(({ map, check }) => ({ beatmapId: map.beatmapId, title: map.title, status: map.status,
+      plays: map.plays, position: check.position, checkedAt: check.checkedAt,
+      url: `https://osu.ppy.sh/beatmaps/${map.beatmapId}`, ...check.score }));
 }
 
-function summary(cache) {
+function summary(cache, mode = 'osu', ranking = 'classic') {
   const maps = Object.values(cache.maps);
-  const eligible = maps.filter(map => (map.status === 'ranked' || map.status === 'loved') && map.mode === 'osu');
-  return { username: cache.username, userId: cache.userId, discovered: maps.length,
-    eligible: eligible.length, checked: eligible.filter(map => map.checkedAt).length,
-    top50: rowsFromCache(cache, 50).length, discoveryComplete: cache.discoveryComplete,
+  const eligible = maps.filter(map => isEligible(map, mode));
+  return { username: cache.username, userId: cache.userId, mode, ranking, discovered: maps.length,
+    eligible: eligible.length, checked: eligible.filter(map => getCheck(map, mode, ranking)?.checkedAt).length,
+    top50: rowsFromCache(cache, 50, mode, ranking).length, discoveryComplete: cache.discoveryComplete,
     updatedAt: cache.updatedAt };
 }
 
@@ -93,7 +118,7 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     if (cancelled) throw new Error('Búsqueda cancelada');
     lastRequestAt = clock();
     try {
-      return await http({ method, url, timeout: 20000, ...options });
+      return await http({ method, url, timeout: 20000, maxRedirects: 0, ...options });
     } catch (error) {
       const status = error.response?.status;
       if (status === 429) throw new Error('osu! limitó las solicitudes (HTTP 429). Se guardó el avance; vuelve más tarde.');
@@ -122,11 +147,13 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
         'x-api-version': '20220705' } });
   }
 
-  function report(cache, stage, detail = '') {
-    onProgress({ ...summary(cache), stage, detail });
+  function report(cache, mode, ranking, limit, stage, detail = '') {
+    onProgress({ ...summary(cache, mode, ranking), topCount: rowsFromCache(cache, limit, mode, ranking).length,
+      stage, detail });
   }
 
-  async function run({ username, clientId, clientSecret } = {}) {
+  async function run({ username, clientId, clientSecret, limit = 50, mode = 'osu', ranking = 'classic' } = {}) {
+    validateSelection(limit, mode, ranking);
     if (active) throw new Error('Ya hay una búsqueda en curso');
     if (!username?.trim() || !clientId || !clientSecret) {
       throw new Error('Configura el usuario, OAuth Client ID y Client Secret en Configuración');
@@ -138,7 +165,7 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     let pendingScoreWrites = 0;
     const task = (async () => {
         if (!cache.userId) {
-          report(cache, 'usuario');
+          report(cache, mode, ranking, limit, 'usuario');
           const { data } = await get(`/users/@${encodeURIComponent(username.trim())}/osu`);
           if (!Number.isInteger(data?.id)) throw new Error('Usuario de osu! no encontrado');
           cache.userId = data.id;
@@ -154,7 +181,7 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
           }
           const seenThisPass = new Set();
           while (!cache.discoveryComplete) {
-            report(cache, 'mapas', `Página ${Math.floor(cache.discoveryOffset / PAGE_SIZE) + 1}`);
+            report(cache, mode, ranking, limit, 'mapas', `Página ${Math.floor(cache.discoveryOffset / PAGE_SIZE) + 1}`);
             const { data } = await get(`/users/${cache.userId}/beatmapsets/most_played`,
               { limit: PAGE_SIZE, offset: cache.discoveryOffset });
             if (!Array.isArray(data)) throw new Error('Respuesta de mapas no válida');
@@ -165,11 +192,13 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
               if (seenThisPass.has(beatmapId)) throw new Error('La paginación de mapas repitió resultados; se detuvo para evitar un bucle');
               seenThisPass.add(beatmapId);
               const old = cache.maps[beatmapId] || {};
+              const plays = Number(item.count) || 0;
               cache.maps[beatmapId] = { ...old, beatmapId,
                 title: `${item.beatmapset?.artist || beatmap?.beatmapset?.artist || 'Artista desconocido'} - ${item.beatmapset?.title || beatmap?.beatmapset?.title || 'Mapa desconocido'} [${beatmap?.version || 'Dificultad'}]`,
                 status: beatmap?.status || old.status || 'unknown',
                 mode: beatmap?.mode || old.mode || 'unknown',
-                plays: Number(item.count) || 0 };
+                plays, playVersion: (old.playVersion || 0) +
+                  (old.plays != null && plays !== old.plays ? 1 : 0) };
             }
             cache.discoveryOffset += data.length;
             cache.discoveryComplete = data.length < PAGE_SIZE;
@@ -179,26 +208,30 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
           }
         }
 
-        const candidates = Object.values(cache.maps).filter(map =>
-          (map.status === 'ranked' || map.status === 'loved') && map.mode === 'osu');
-        const due = candidates.filter(map => !map.checkedAt ||
-          clock() - Date.parse(map.checkedAt) >= (map.position && map.position <= 500 ? VISIBLE_TTL_MS : OTHER_TTL_MS));
+        const candidates = Object.values(cache.maps).filter(map => isEligible(map, mode));
+        const due = candidates.filter(map => {
+          const check = getCheck(map, mode, ranking);
+          return !check?.checkedAt || (check.playVersion || 0) < (map.playVersion || 0) ||
+            clock() - Date.parse(check.checkedAt) >=
+              (check.position && check.position <= 500 ? VISIBLE_TTL_MS : OTHER_TTL_MS);
+        });
         for (let i = 0; i < due.length; i++) {
           if (cancelled) throw new Error('Búsqueda cancelada');
           const map = due[i];
-          report(cache, 'puestos', `${i + 1}/${due.length}: ${map.title}`);
+          report(cache, mode, ranking, limit, 'puestos', `${i + 1}/${due.length}: ${map.title}`);
+          const check = { position: null, score: null, checkedAt: null, playVersion: map.playVersion || 0 };
           try {
             const { data } = await get(`/beatmaps/${map.beatmapId}/scores/users/${cache.userId}`,
-              { mode: 'osu', legacy_only: 0 });
-            map.position = Number.isInteger(data?.position) && data.position >= 1 ? data.position : null;
-            map.score = scoreDetails(data?.score);
+              { mode, legacy_only: ranking === 'classic' ? 1 : 0 });
+            check.position = Number.isInteger(data?.position) && data.position >= 1 ? data.position : null;
+            check.score = scoreDetails(data?.score);
           } catch (error) {
             if (error.response?.status !== 404) throw error;
-            map.position = null;
-            map.score = null;
           }
-          map.checkedAt = new Date(clock()).toISOString();
-          cache.updatedAt = map.checkedAt;
+          check.checkedAt = new Date(clock()).toISOString();
+          map.checks ||= {};
+          map.checks[`${mode}:${ranking}`] = check;
+          cache.updatedAt = check.checkedAt;
           pendingScoreWrites++;
           if (pendingScoreWrites >= 20) {
             saveCache(file, cache);
@@ -206,8 +239,8 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
           }
         }
         if (pendingScoreWrites) { saveCache(file, cache); pendingScoreWrites = 0; }
-        report(cache, 'completo');
-        return { ...summary(cache), rows: rowsFromCache(cache) };
+        report(cache, mode, ranking, limit, 'completo');
+        return { ...summary(cache, mode, ranking), rows: rowsFromCache(cache, limit, mode, ranking) };
     })();
     active = task;
     try { return await task; }
@@ -219,14 +252,15 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     }
   }
 
-  function cached(username, limit = 50) {
+  function cached(username, limit = 50, mode = 'osu', ranking = 'classic') {
+    validateSelection(limit, mode, ranking);
     if (!username?.trim()) return null;
     const cache = loadCache(cachePath(cacheDir, username), username);
-    return { ...summary(cache), rows: rowsFromCache(cache, limit) };
+    return { ...summary(cache, mode, ranking), rows: rowsFromCache(cache, limit, mode, ranking) };
   }
 
-  async function exportExcel(username, limit = 50) {
-    const snapshot = cached(username, limit);
+  async function exportExcel(username, limit = 50, mode = 'osu', ranking = 'classic') {
+    const snapshot = cached(username, limit, mode, ranking);
     if (!snapshot || !snapshot.rows.length) throw new Error('No hay resultados para exportar');
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'osu! Stats Updater';
@@ -250,12 +284,14 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
     sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF533477' } };
     for (const row of snapshot.rows) {
-      const excelRow = sheet.addRow({ ...row, accuracy: row.accuracy == null ? null : row.accuracy * 100 });
+      const excelRow = sheet.addRow({ ...row, status: row.status[0].toUpperCase() + row.status.slice(1),
+        accuracy: row.accuracy == null ? null : row.accuracy * 100 });
       excelRow.getCell(12).value = { text: row.url, hyperlink: row.url };
     }
     sheet.getColumn(5).numFmt = '0.00';
     sheet.getColumn(9).numFmt = '0.00';
-    const target = path.join(cacheDir, `Top mundial ${username.trim().replace(/[<>:"/\\|?*]/g, '_').slice(0, 60)}.xlsx`);
+    const safeName = username.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').slice(0, 60);
+    const target = path.join(cacheDir, `Top mundial ${safeName} ${mode} ${ranking} Top ${limit}.xlsx`);
     await workbook.xlsx.writeFile(target);
     return target;
   }

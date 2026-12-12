@@ -2,8 +2,46 @@
 
 (() => {
   const byId = id => document.getElementById(id);
+  const dateFormat = new Intl.DateTimeFormat('es-EC', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
+  });
+  const gradeLabels = {
+    XH: 'SS plateado (Hidden o Flashlight)', SSH: 'SS plateado (Hidden o Flashlight)',
+    X: 'SS', SS: 'SS', SH: 'S plateado (Hidden o Flashlight)',
+    S: 'S', A: 'A', B: 'B', C: 'C', D: 'D',
+  };
   let working = false;
   let excelPath = null;
+
+  function selection() {
+    return { limit: Number(byId('topLimit').value), mode: byId('topMode').value,
+      ranking: byId('topRanking').value };
+  }
+
+  function formatDate(value) {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '—' : dateFormat.format(date);
+  }
+
+  function statusLines(lines) {
+    const status = byId('topStatus');
+    status.replaceChildren();
+    for (const line of lines) {
+      const element = document.createElement('div');
+      element.className = 'top-status-line';
+      element.textContent = line;
+      status.appendChild(element);
+    }
+  }
+
+  function showExcelPath(path) {
+    excelPath = path || null;
+    byId('topPathRow').hidden = !excelPath;
+    byId('topExcelPath').value = excelPath || '';
+    byId('topOpen').disabled = working || !excelPath;
+  }
 
   function textCell(row, value, className = '') {
     const cell = document.createElement('td');
@@ -11,6 +49,31 @@
     if (className) cell.className = className;
     row.appendChild(cell);
     return cell;
+  }
+
+  function gradeCell(row, grade) {
+    const cell = document.createElement('td');
+    const key = grade === 'SSH' ? 'XH' : grade === 'SS' ? 'X' : grade;
+    if (Object.hasOwn(gradeLabels, grade)) {
+      const image = document.createElement('img');
+      image.className = 'rank-icon';
+      image.src = `assets/icons/ranking-${key}.png`;
+      image.alt = gradeLabels[grade];
+      image.title = gradeLabels[grade];
+      cell.appendChild(image);
+    } else cell.textContent = grade || '—';
+    row.appendChild(cell);
+  }
+
+  function metrics(snapshot, count = null) {
+    const { limit, mode, ranking } = selection();
+    const modeLabel = { osu: 'osu!standard', taiko: 'osu!taiko', fruits: 'osu!catch', mania: 'osu!mania' }[mode];
+    const rankingLabel = ranking === 'classic' ? 'clásica' : 'clásica + lazer';
+    return [
+      `${snapshot.username} · ${modeLabel} · tabla ${rankingLabel} · Top ${limit}`,
+      `${snapshot.discovered} mapas encontrados · ${snapshot.checked}/${snapshot.eligible} comprobados · ` +
+        (count == null ? `${snapshot.top50} en Top 50` : `${count} puestos encontrados`),
+    ];
   }
 
   function render(snapshot) {
@@ -21,15 +84,15 @@
       const tr = document.createElement('tr');
       textCell(tr, `#${item.position}`);
       textCell(tr, item.title, 'map-name').title = item.title;
-      textCell(tr, item.status);
-      textCell(tr, item.grade);
+      textCell(tr, item.status[0].toUpperCase() + item.status.slice(1));
+      gradeCell(tr, item.grade);
       textCell(tr, item.accuracy == null ? null : `${(item.accuracy * 100).toFixed(2)}%`);
       textCell(tr, item.count100);
       textCell(tr, item.count50);
       textCell(tr, item.misses);
       textCell(tr, item.pp == null ? null : item.pp.toFixed(2));
       textCell(tr, item.plays);
-      textCell(tr, item.checkedAt ? new Date(item.checkedAt).toLocaleString() : null);
+      textCell(tr, formatDate(item.checkedAt));
       const linkCell = document.createElement('td');
       const link = document.createElement('a');
       link.href = item.url;
@@ -45,14 +108,14 @@
       body.appendChild(tr);
     }
     byId('topEmpty').hidden = rows.length > 0;
-    byId('topExport').disabled = rows.length === 0;
-    byId('topOpen').disabled = !excelPath;
+    byId('topExport').disabled = working || rows.length === 0;
+    byId('topOpen').disabled = working || !excelPath;
     if (snapshot) {
-      byId('topStatus').textContent = `${snapshot.username}: ${snapshot.discovered} mapas encontrados, ` +
-        `${snapshot.checked}/${snapshot.eligible} Ranked o Loved comprobados, ` +
-        `${rows.length} puestos dentro del Top ${byId('topLimit').value}. ` +
-        (snapshot.discoveryComplete ? '' : 'El listado de mapas sigue incompleto. ') +
-        (snapshot.updatedAt ? `Última actualización: ${new Date(snapshot.updatedAt).toLocaleString()}.` : '');
+      statusLines([
+        ...metrics(snapshot, rows.length),
+        snapshot.discoveryComplete ? `Última actualización: ${formatDate(snapshot.updatedAt)}` :
+          'El listado de mapas sigue incompleto.',
+      ]);
     }
   }
 
@@ -60,52 +123,68 @@
     working = value;
     byId('topStart').disabled = value;
     byId('topCancel').disabled = !value;
+    byId('topLimit').disabled = value;
+    byId('topMode').disabled = value;
+    byId('topRanking').disabled = value;
+    byId('topExport').disabled = value || byId('topRows').children.length === 0;
+    byId('topOpen').disabled = value || !excelPath;
   }
 
   async function refresh() {
-    const snapshot = await window.api.topCached(Number(byId('topLimit').value));
-    render(snapshot);
+    const { limit, mode, ranking } = selection();
+    render(await window.api.topCached(limit, mode, ranking));
   }
 
-  byId('topLimit').addEventListener('change', () => { void refresh(); });
+  for (const id of ['topLimit', 'topMode', 'topRanking']) {
+    byId(id).addEventListener('change', () => { showExcelPath(null); void refresh(); });
+  }
   byId('topStart').addEventListener('click', async () => {
     if (working) return;
+    const { limit, mode, ranking } = selection();
     setWorking(true);
-    byId('topStatus').textContent = 'Preparando búsqueda...';
+    statusLines(['Preparando búsqueda...', 'Puedes detener y reanudar después.']);
     try {
-      const result = await window.api.topStart(Number(byId('topLimit').value));
+      const result = await window.api.topStart(limit, mode, ranking);
       if (result.ok) {
-        excelPath = result.excelPath || excelPath;
-        await refresh();
-        if (excelPath) byId('topStatus').textContent += ` Excel guardado en: ${excelPath}`;
+        render(result);
+        showExcelPath(result.excelPath || null);
       } else {
         render(result.cached);
-        byId('topStatus').textContent = result.error;
+        statusLines([result.error, 'El avance queda guardado; puedes reanudar después.']);
       }
     } catch (error) {
-      byId('topStatus').textContent = error.message;
+      statusLines([error.message]);
     } finally { setWorking(false); }
   });
   byId('topCancel').addEventListener('click', async () => {
     await window.api.topCancel();
-    byId('topStatus').textContent = 'Deteniendo después de la petición actual; el avance queda guardado...';
+    statusLines(['Deteniendo después de la petición actual...', 'El avance queda guardado.']);
   });
   byId('topExport').addEventListener('click', async () => {
-    const result = await window.api.topExport(Number(byId('topLimit').value));
+    const { limit, mode, ranking } = selection();
+    const result = await window.api.topExport(limit, mode, ranking);
     if (result.ok) {
-      excelPath = result.path;
-      byId('topOpen').disabled = false;
-      byId('topStatus').textContent = `Excel guardado en: ${excelPath}`;
-    } else byId('topStatus').textContent = result.error;
+      showExcelPath(result.path);
+      statusLines(['Excel guardado. Selecciona la ruta para copiarla o abre su carpeta.']);
+    } else statusLines([result.error]);
   });
   byId('topOpen').addEventListener('click', async () => {
     const result = await window.api.topOpenExcel(excelPath);
-    if (!result.ok) byId('topStatus').textContent = result.error;
+    if (!result.ok) statusLines([result.error]);
   });
+  byId('topOpenFolder').addEventListener('click', async () => {
+    const result = await window.api.topOpenFolder();
+    if (!result.ok) statusLines([result.error]);
+  });
+  byId('topExcelPath').addEventListener('click', event => event.target.select());
   window.api.onTopProgress(progress => {
-    byId('topStatus').textContent = `${progress.stage}: ${progress.detail || ''} · ` +
-      `${progress.discovered} mapas, ${progress.checked}/${progress.eligible} comprobados, ` +
-      `${progress.top50} en Top 50. Puedes detener y reanudar después.`;
+    const lines = metrics(progress, progress.topCount);
+    if (progress.stage === 'puestos') lines.unshift(`Buscando puestos · ${progress.detail.split(':', 1)[0]}`);
+    else if (progress.stage === 'mapas') lines.unshift(`Buscando mapas · ${progress.detail}`);
+    else lines.unshift(progress.stage === 'completo' ? 'Búsqueda completada' : 'Preparando usuario...');
+    if (progress.stage === 'puestos') lines.splice(1, 0, `Mapa actual: ${progress.detail.replace(/^\d+\/\d+: /, '')}`);
+    lines.push('Puedes detener y reanudar después.');
+    statusLines(lines);
   });
   window.topView = { refresh };
 })();

@@ -1,5 +1,6 @@
 {
   "username": "YOUR_OSU_USERNAME",
+  "mode": "osu",
   "osuApiKey": "YOUR_OSU_API_KEY",
   "osuClientId": "YOUR_OSU_OAUTH_CLIENT_ID",
   "osuClientSecret": "YOUR_OSU_OAUTH_CLIENT_SECRET",

@@ -126,12 +126,19 @@
     .top-controls label { font-size: 12px; color: #9999bb; }
     .top-controls select { background: #09091a; color: #d0d0e8; border: 1px solid #333355; border-radius: 6px; padding: 7px; }
     .top-status { padding: 10px 16px; font-size: 12px; color: #aaaacc; line-height: 1.6; border-bottom: 1px solid #222244; }
+    .top-status-line { display: block; overflow-wrap: anywhere; }
+    .top-status-line + .top-status-line { margin-top: 3px; }
+    .top-path-row { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid #222244; }
+    .top-path-row[hidden] { display: none; }
+    .top-path-row label { flex: none; font-size: 12px; color: #9999bb; }
+    .top-path-row input { flex: 1; min-width: 0; padding: 7px; border: 1px solid #333355; border-radius: 6px; background: #09091a; color: #ddd; user-select: text; }
     .top-note { color: #7777aa; }
     .top-table-wrap { flex: 1; overflow: auto; }
     .top-table { border-collapse: collapse; width: 100%; min-width: 1100px; font-size: 12px; }
     .top-table th, .top-table td { border-bottom: 1px solid #222244; padding: 9px 11px; text-align: left; white-space: nowrap; }
     .top-table th { background: #13132b; color: #bd93f9; position: sticky; top: 0; z-index: 1; }
-    .top-table td.map-name { max-width: 350px; overflow: hidden; text-overflow: ellipsis; }
+    .top-table td.map-name { min-width: 240px; max-width: 350px; white-space: normal; overflow-wrap: anywhere; user-select: text; cursor: text; }
+    .top-table .rank-icon { width: 24px; height: 24px; object-fit: contain; vertical-align: middle; }
     .top-table a { color: #ff79c6; text-decoration: none; }
     .top-table a:hover { text-decoration: underline; }
     .top-empty { padding: 24px 16px; color: #7777aa; font-size: 13px; }
@@ -162,6 +169,7 @@
     .field input[type="text"],
     .field input[type="number"],
     .field input[type="password"],
+    .field select,
     .field textarea {
       width: 100%;
       background: #09091a;
@@ -174,7 +182,7 @@
       font-family: inherit;
       transition: border-color 0.15s;
     }
-    .field input:focus, .field textarea:focus { border-color: #bd93f9; }
+    .field input:focus, .field textarea:focus, .field select:focus { border-color: #bd93f9; }
     .field textarea {
       resize: vertical;
       min-height: 56px;
@@ -350,14 +358,20 @@
 <!-- ═══════ TOP MUNDIAL ═══════ -->
 <div class="tab-panel" id="tab-top">
   <div class="top-controls">
+    <label for="topMode">Modo</label>
+    <select id="topMode"><option value="osu">osu!standard</option><option value="taiko">osu!taiko</option><option value="fruits">osu!catch</option><option value="mania">osu!mania</option></select>
+    <label for="topRanking">Tabla</label>
+    <select id="topRanking"><option value="classic">Clásica</option><option value="combined">Clásica + lazer</option></select>
     <label for="topLimit">Puesto máximo</label>
     <select id="topLimit"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option></select>
     <button class="btn btn-start" id="topStart">Buscar / actualizar</button>
     <button class="btn btn-stop" id="topCancel" disabled>Detener</button>
     <button class="btn btn-clear" id="topExport" disabled>Guardar Excel</button>
     <button class="btn btn-clear" id="topOpen" disabled>Abrir Excel</button>
+    <button class="btn btn-clear" id="topOpenFolder">Abrir carpeta de Excel</button>
   </div>
   <div class="top-status" id="topStatus">Configura el OAuth de osu! en Configuración y comienza la búsqueda.</div>
+  <div class="top-path-row" id="topPathRow" hidden><label for="topExcelPath">Excel guardado:</label><input id="topExcelPath" readonly aria-label="Ruta del Excel guardado"></div>
   <div class="top-table-wrap">
     <table class="top-table" aria-label="Puestos mundiales en mapas jugados">
       <thead><tr><th>Puesto</th><th>Mapa</th><th>Estado</th><th>Rango</th><th>Accuracy</th><th>100</th><th>50</th><th>Misses</th><th>PP</th><th>Jugadas</th><th>Comprobado</th><th>Enlace</th></tr></thead>
@@ -391,13 +405,18 @@
         </p>
       </div>
       <div class="field">
+        <label for="mode">Modo del bot</label>
+        <select id="mode"><option value="osu">osu!standard</option><option value="taiko">osu!taiko</option><option value="fruits">osu!catch</option><option value="mania">osu!mania</option></select>
+        <p class="hint">El bot muestra las estadísticas de este modo. Top mundial tiene su propio selector.</p>
+      </div>
+      <div class="field">
         <label>OAuth Client ID (API v2, búsqueda Top mundial)</label>
         <input type="text" id="osuClientId" placeholder="ID de tu aplicación OAuth de osu!">
       </div>
       <div class="field">
         <label>OAuth Client Secret (API v2)</label>
         <input type="password" id="osuClientSecret" placeholder="Secret de tu aplicación OAuth de osu!">
-        <p class="hint">La clave API heredada sigue usándose para el bot. Para buscar puestos, registra una aplicación OAuth en osu! y guarda aquí su Client ID y Client Secret. Se almacenan solo en config.json local.</p>
+        <p class="hint">Opcional para usar solo el bot. Para buscar puestos, registra una aplicación OAuth en osu! y guarda aquí su Client ID y Client Secret. Se almacenan solo en config.json local.</p>
       </div>
     </div>
 
@@ -503,6 +522,8 @@
   // ── Config ──────────────────────────────────────────────────────────────────
   async function loadConfig() {
     const cfg = await window.api.loadConfig();
+    document.getElementById('mode').value = cfg.mode || 'osu';
+    document.getElementById('topMode').value = cfg.mode || 'osu';
     TEXT_FIELDS.forEach(f => {
       const el = document.getElementById(f);
       if (el && cfg[f] != null) el.value = cfg[f];
@@ -534,6 +555,7 @@
 
   async function saveConfig() {
     const cfg = {};
+    cfg.mode = document.getElementById('mode').value;
     TEXT_FIELDS.forEach(f => {
       const el = document.getElementById(f);
       if (el) cfg[f] = el.value.trim();
@@ -547,8 +569,10 @@
     });
 
     if (!cfg.username)            { toast('❌ Ingresa tu username de osu!', true); return; }
+    if (!cfg.osuApiKey)           { toast('❌ Ingresa la clave API de osu! para el bot', true); return; }
     if (!cfg.channelId)           { toast('❌ Ingresa el Account ID de StreamElements', true); return; }
     if (!cfg.streamElementsToken) { toast('❌ Ingresa el JWT Token de StreamElements', true); return; }
+    if (!cfg.commandName)         { toast('❌ Ingresa el nombre del comando', true); return; }
 
     const res = await window.api.saveConfig(cfg);
     if (res.ok) { toast('✅ Configuración guardada'); window.topView.refresh(); }
@@ -607,17 +631,23 @@
     btn.disabled = true;
     btn.textContent = '⏳ Probando...';
     box.className = 'test-result show';
-    box.innerHTML = 'Conectando...';
-
-    const r = await window.api.testConnection();
-    const osuIcon = r.osu?.ok ? '✅' : '❌';
-    const seIcon  = r.se?.ok  ? '✅' : '❌';
-    box.innerHTML =
-      `<span class="${r.osu?.ok ? 'tr-ok' : 'tr-err'}">${osuIcon} osu!: ${r.osu?.msg ?? '—'}</span><br>` +
-      `<span class="${r.se?.ok  ? 'tr-ok' : 'tr-err'}">${seIcon} StreamElements: ${r.se?.msg ?? '—'}</span>`;
-
-    btn.disabled = false;
-    btn.textContent = '🔌 Probar conexión';
+    box.textContent = 'Conectando...';
+    try {
+      const r = await window.api.testConnection();
+      box.replaceChildren();
+      for (const [name, result] of [['osu!', r.osu], ['StreamElements', r.se]]) {
+        if (box.childNodes.length) box.appendChild(document.createElement('br'));
+        const span = document.createElement('span');
+        span.className = result?.ok ? 'tr-ok' : 'tr-err';
+        span.textContent = `${result?.ok ? '✅' : '❌'} ${name}: ${result?.msg ?? '—'}`;
+        box.appendChild(span);
+      }
+    } catch (error) {
+      box.textContent = `Error: ${error.message}`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔌 Probar conexión';
+    }
   }
 
   // When a save triggers an auto-restart, sync the UI to running state
