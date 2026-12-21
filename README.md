@@ -1,6 +1,6 @@
 # osu! Stats Updater
 
-Aplicación de escritorio para mostrar tus estadísticas de osu! en un comando de Twitch con StreamElements y consultar tus puestos mundiales por mapa.
+Aplicación de escritorio para mostrar tus estadísticas de osu! en un comando de Twitch con StreamElements y consultar tus puestos mundiales por mapa y por modos de osu.
 
 ---
 
