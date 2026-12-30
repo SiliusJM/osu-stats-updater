@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  appVersion:      ()     => ipcRenderer.invoke('app-version'),
   loadConfig:      ()     => ipcRenderer.invoke('load-config'),
   saveConfig:      (data) => ipcRenderer.invoke('save-config', data),
   startBot:        ()     => ipcRenderer.invoke('start-bot'),

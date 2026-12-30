@@ -15,6 +15,8 @@
   let stopping = false;
   let refreshVersion = 0;
   let excelPath = null;
+  let availableAt = 0;
+  let cooldownTimer = null;
 
   function selection() {
     return { limit: Number(byId('topLimit').value), mode: byId('topMode').value,
@@ -35,6 +37,18 @@
       element.className = 'top-status-line';
       element.textContent = line;
       status.appendChild(element);
+    }
+  }
+
+  function updateAvailability() {
+    clearTimeout(cooldownTimer);
+    const remainingMs = Math.max(0, availableAt - Date.now());
+    const seconds = Math.ceil(remainingMs / 1000);
+    byId('topStart').disabled = working || seconds > 0;
+    byId('topAvailability').textContent = working ? 'Actualización en curso' :
+      seconds > 0 ? `Próxima búsqueda en ${seconds} s` : 'Listo para actualizar';
+    if (seconds && !working) {
+      cooldownTimer = setTimeout(updateAvailability, remainingMs - (seconds - 1) * 1000);
     }
   }
 
@@ -113,11 +127,12 @@
     byId('topOpen').disabled = working || !excelPath;
   }
 
-  function render(snapshot) {
+  function render(snapshot, message) {
     const rows = snapshot?.rows || [];
     renderRows(rows);
     if (snapshot) {
       statusLines([
+        ...(message ? [message] : []),
         ...metrics(snapshot, rows.length),
         snapshot.discoveryComplete ? `Última actualización: ${formatDate(snapshot.updatedAt)}` :
           'El listado de mapas sigue incompleto.',
@@ -129,7 +144,7 @@
     if (value) refreshVersion++;
     working = value;
     stopping = false;
-    byId('topStart').disabled = value;
+    updateAvailability();
     byId('topCancel').disabled = !value;
     byId('topLimit').disabled = value;
     byId('topMode').disabled = value;
@@ -150,14 +165,15 @@
     byId(id).addEventListener('change', () => { showExcelPath(null); void refresh(); });
   }
   byId('topStart').addEventListener('click', async () => {
-    if (working) return;
+    if (working || Date.now() < availableAt) return;
     const { limit, mode, ranking } = selection();
     setWorking(true);
     statusLines(['Preparando búsqueda...', 'Puedes detener y reanudar después.']);
     try {
       const result = await window.api.topStart(limit, mode, ranking);
+      availableAt = result.availableAt ?? 0;
       if (result.ok) {
-        render(result);
+        render(result, result.excelError || 'Actualización completada · partidas recientes consultadas');
         showExcelPath(result.excelPath || null);
       } else {
         render(result.cached);
@@ -197,6 +213,7 @@
     const lines = metrics(progress, progress.topCount);
     if (progress.stage === 'puestos') lines.unshift(`Buscando puestos · ${progress.detail.split(':', 1)[0]}`);
     else if (progress.stage === 'mapas') lines.unshift(`Buscando mapas · ${progress.detail}`);
+    else if (progress.stage === 'recientes') lines.unshift('Consultando partidas recientes...');
     else lines.unshift(progress.stage === 'completo' ? 'Búsqueda completada' : 'Preparando usuario...');
     if (progress.stage === 'puestos') lines.splice(1, 0, `Mapa actual: ${progress.detail.replace(/^\d+\/\d+: /, '')}`);
     lines.push('Puedes detener y reanudar después.');

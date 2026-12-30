@@ -1,6 +1,6 @@
 {
   "name": "osu-stats-updater",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Fetches osu! stats and updates a StreamElements bot command",
   "main": "main.js",
   "scripts": {

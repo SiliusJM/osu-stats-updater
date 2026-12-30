@@ -29,6 +29,10 @@ function isEligible(map, mode) {
     (map.mode === mode || (mode !== 'osu' && map.mode === 'osu'));
 }
 
+function mapTitle(beatmap, set = beatmap?.beatmapset) {
+  return `${set?.artist || 'Artista desconocido'} - ${set?.title || 'Mapa desconocido'} [${beatmap?.version || 'Dificultad'}]`;
+}
+
 function getCheck(map, mode, ranking) {
   const check = map.checks?.[`${mode}:${ranking}`];
   if (check) return check;
@@ -39,17 +43,25 @@ function getCheck(map, mode, ranking) {
   return null;
 }
 
-function cachePath(cacheDir, username) {
-  const key = crypto.createHash('sha256').update(username.trim().toLowerCase()).digest('hex').slice(0, 24);
-  return path.join(cacheDir, `top-search-${key}.json`);
+function fileNamePart(value) {
+  return value.trim().replace(/[\s<>:"/\\|?*\x00-\x1f]+/g, '-').replace(/[. ]+$/g, '').slice(0, 60) || 'usuario';
 }
 
-function loadCache(file, username) {
-  try {
-    const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (value.version === 1 && value.username.toLowerCase() === username.trim().toLowerCase() &&
-        value.maps && typeof value.maps === 'object') return value;
-  } catch { /* A missing or invalid cache starts a fresh search. */ }
+function cachePath(cacheDir, username, legacy = false) {
+  const key = crypto.createHash('sha256').update(username.trim().toLowerCase()).digest('hex').slice(0, 24);
+  const name = fileNamePart(username.toLowerCase());
+  const filename = legacy ? `top-search-${key}.json` : `Top-Share-Progreso-${name}-${key.slice(0, 8)}.json`;
+  return path.join(cacheDir, filename);
+}
+
+function loadCache(cacheDir, username) {
+  for (const file of [cachePath(cacheDir, username), cachePath(cacheDir, username, true)]) {
+    try {
+      const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (value.version === 1 && value.username.toLowerCase() === username.trim().toLowerCase() &&
+          value.maps && typeof value.maps === 'object') return value;
+    } catch { /* Try the previous filename if the current copy is missing or unreadable. */ }
+  }
   return { version: 1, username: username.trim(), userId: null, maps: {}, discoveryOffset: 0,
     discoveryComplete: false, discoveryAt: null, updatedAt: null };
 }
@@ -66,12 +78,34 @@ function numberOrNull(value) {
   return value === null || value === undefined || value === '' || !Number.isFinite(number) ? null : number;
 }
 
-function scoreDetails(score) {
+function classicOsuGrade(score) {
+  if (score.passed === false || score.rank === 'F') return 'F';
+  const stats = score.statistics || {};
+  const great = stats.great ?? stats.count_300;
+  const ok = stats.ok ?? stats.count_100 ?? 0;
+  const meh = stats.meh ?? stats.count_50 ?? 0;
+  const miss = stats.miss ?? stats.count_miss ?? 0;
+  const total = (great ?? 0) + ok + meh + miss;
+  if (![great ?? 0, ok, meh, miss].every(count => Number.isSafeInteger(count) && count >= 0) || !total) {
+    return score.rank;
+  }
+  // Stable grades depend on judgement ratios, while lazer uses overall accuracy.
+  const ratio = (great ?? 0) / total;
+  const silver = ['XH', 'SH'].includes(score.rank) ||
+    (Array.isArray(score.mods) && score.mods.some(mod => ['HD', 'FL', 'FI'].includes(mod?.acronym ?? mod)));
+  if (ratio === 1) return silver ? 'XH' : 'X';
+  if (ratio > 0.9 && meh / total <= 0.01 && !miss) return silver ? 'SH' : 'S';
+  if ((ratio > 0.8 && !miss) || ratio > 0.9) return 'A';
+  if ((ratio > 0.7 && !miss) || ratio > 0.8) return 'B';
+  return ratio > 0.6 ? 'C' : 'D';
+}
+
+function scoreDetails(score, mode, ranking) {
   if (!score || typeof score !== 'object') return null;
   const stats = score.statistics || {};
   return {
     scoreId: score.id ?? null,
-    grade: score.rank ?? '—',
+    grade: (mode === 'osu' && ranking === 'classic' ? classicOsuGrade(score) : score.rank) ?? '—',
     accuracy: numberOrNull(score.accuracy),
     count100: numberOrNull(stats.ok ?? stats.count_100),
     count50: numberOrNull(stats.meh ?? stats.count_50),
@@ -119,6 +153,7 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
   let active = null;
   let cancelled = false;
   let lastRequestAt = 0;
+  let retryAt = 0;
   let token = null;
   let tokenExpiresAt = 0;
   let credentials = null;
@@ -133,7 +168,13 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
       return await http({ method, url, timeout: 20000, maxRedirects: 0, ...options });
     } catch (error) {
       const status = error.response?.status;
-      if (status === 429) throw new Error('osu! limitó las solicitudes (HTTP 429). Se guardó el avance; vuelve más tarde.');
+      if (status === 429) {
+        const header = error.response.headers?.['retry-after'];
+        const time = typeof header === 'string' && /^\d+$/.test(header)
+          ? clock() + Number(header) * 1000 : Date.parse(header);
+        retryAt = Math.max(clock() + 60000, Number.isFinite(time) ? time : 0);
+        throw new Error('osu! limitó las solicitudes (HTTP 429). Se guardó el avance.');
+      }
       if (status === 403) throw new Error('osu! rechazó el acceso (HTTP 403). Se detuvo la búsqueda.');
       throw error;
     }
@@ -162,13 +203,14 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
   async function run({ username, clientId, clientSecret, limit = 50, mode = 'osu', ranking = DEFAULT_RANKING } = {}) {
     validateSelection(limit, mode, ranking);
     if (active) throw new Error('Ya hay una búsqueda en curso');
+    if (clock() < retryAt) throw new Error('osu! limitó las solicitudes. Espera a que termine la pausa.');
     if (!username?.trim() || !clientId || !clientSecret) {
       throw new Error('Configura el usuario, OAuth Client ID y Client Secret en Configuración');
     }
     cancelled = false;
     credentials = { clientId, clientSecret };
     const file = cachePath(cacheDir, username);
-    const cache = loadCache(file, username);
+    const cache = loadCache(cacheDir, username);
     let pendingScoreWrites = 0;
     function report(stage, detail = '', includeRows = false) {
       const progress = { ...summary(cache, mode, ranking, limit), stage, detail };
@@ -185,6 +227,31 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
           cache.username = data.username || username.trim();
           saveCache(file, cache);
         }
+
+        report('recientes');
+        const { data: recent } = await get(`/users/${cache.userId}/scores/recent`,
+          { mode, include_fails: 0, limit: PAGE_SIZE });
+        if (!Array.isArray(recent)) throw new Error('Respuesta de partidas recientes no válida');
+        let recentChanged = false;
+        for (const score of recent) {
+          const beatmap = score?.beatmap;
+          const beatmapId = Number(beatmap?.id ?? score?.beatmap_id);
+          const playedAt = Date.parse(score?.ended_at ?? score?.created_at);
+          if (!Number.isSafeInteger(beatmapId) || beatmapId <= 0 || !Number.isFinite(playedAt)) continue;
+          const old = cache.maps[beatmapId];
+          if (!beatmap && !old) continue;
+          if (playedAt <= (old?.recentByMode?.[mode] ?? 0)) continue;
+          cache.maps[beatmapId] = {
+            ...old,
+            beatmapId,
+            title: score.beatmapset || beatmap?.beatmapset || !old ? mapTitle(beatmap, score.beatmapset) : old.title,
+            mode: beatmap?.mode || old?.mode || mode,
+            status: beatmap?.status || old?.status || 'unknown',
+            recentByMode: { ...old?.recentByMode, [mode]: playedAt },
+          };
+          recentChanged = true;
+        }
+        if (recentChanged) saveCache(file, cache);
 
         if (!cache.discoveryComplete || !cache.discoveryAt ||
             clock() - Date.parse(cache.discoveryAt) >= DISCOVERY_TTL_MS) {
@@ -207,7 +274,7 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
               const old = cache.maps[beatmapId] || {};
               const plays = Number(item.count) || 0;
               cache.maps[beatmapId] = { ...old, beatmapId,
-                title: `${item.beatmapset?.artist || beatmap?.beatmapset?.artist || 'Artista desconocido'} - ${item.beatmapset?.title || beatmap?.beatmapset?.title || 'Mapa desconocido'} [${beatmap?.version || 'Dificultad'}]`,
+                title: mapTitle(beatmap, item.beatmapset),
                 status: beatmap?.status || old.status || 'unknown',
                 mode: beatmap?.mode || old.mode || 'unknown',
                 plays, playVersion: (old.playVersion || 0) +
@@ -222,24 +289,29 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
         }
 
         const candidates = Object.values(cache.maps).filter(map => isEligible(map, mode));
+        const recentAt = map => map.recentByMode?.[mode] || 0;
         const due = candidates.filter(map => {
           const check = getCheck(map, mode, ranking);
           return !check?.checkedAt || (check.playVersion || 0) < (map.playVersion || 0) ||
+            recentAt(map) > (check.recentAt ?? Date.parse(check.checkedAt)) ||
+            (mode === 'osu' && ranking === 'classic' && isInTop(check, 500) && !check.classicGradeChecked) ||
             clock() - Date.parse(check.checkedAt) >=
               (check.position && check.position <= 500 ? VISIBLE_TTL_MS : OTHER_TTL_MS);
-        });
+        }).sort((a, b) => recentAt(b) - recentAt(a));
         const mapDetail = i => `${i + 1}/${due.length}: ${due[i].title}`;
         if (due.length) report('puestos', mapDetail(0), true);
         for (let i = 0; i < due.length; i++) {
           if (cancelled) throw new Error('Búsqueda cancelada');
           const map = due[i];
           const previous = getCheck(map, mode, ranking);
-          const check = { position: null, score: null, checkedAt: null, playVersion: map.playVersion || 0 };
+          const check = { position: null, score: null, checkedAt: null, playVersion: map.playVersion || 0,
+            recentAt: recentAt(map) };
           try {
             const { data } = await get(`/beatmaps/${map.beatmapId}/scores/users/${cache.userId}`,
               { mode, legacy_only: ranking === 'classic' ? 1 : 0 });
             check.position = Number.isInteger(data?.position) && data.position >= 1 ? data.position : null;
-            check.score = scoreDetails(data?.score);
+            check.score = scoreDetails(data?.score, mode, ranking);
+            if (mode === 'osu' && ranking === 'classic') check.classicGradeChecked = true;
           } catch (error) {
             if (error.response?.status !== 404) throw error;
           }
@@ -263,17 +335,20 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     active = task;
     try { return await task; }
     finally {
-      if (pendingScoreWrites) saveCache(file, cache);
-      credentials = null;
-      token = null;
-      active = null;
+      try {
+        if (pendingScoreWrites) saveCache(file, cache);
+      } finally {
+        credentials = null;
+        token = null;
+        active = null;
+      }
     }
   }
 
   function cached(username, limit = 50, mode = 'osu', ranking = DEFAULT_RANKING) {
     validateSelection(limit, mode, ranking);
     if (!username?.trim()) return null;
-    const cache = loadCache(cachePath(cacheDir, username), username);
+    const cache = loadCache(cacheDir, username);
     return { ...summary(cache, mode, ranking, limit), rows: rowsFromCache(cache, limit, mode, ranking) };
   }
 
@@ -308,13 +383,19 @@ function createTopSearch({ cacheDir, http = axios, onProgress = () => {}, clock 
     }
     sheet.getColumn(5).numFmt = '0.00';
     sheet.getColumn(9).numFmt = '0.00';
-    const safeName = username.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').slice(0, 60);
-    const target = path.join(cacheDir, `Top mundial ${safeName} ${mode} ${ranking} Top ${limit}.xlsx`);
+    const modes = { osu: 'Standard', taiko: 'Taiko', fruits: 'Catch', mania: 'Mania' };
+    const table = ranking === 'classic' ? 'Clasica' : 'Clasica-y-Lazer';
+    const target = path.join(cacheDir, `Top-Share-${fileNamePart(username)}-${modes[mode]}-${table}-Top-${limit}.xlsx`);
     await workbook.xlsx.writeFile(target);
     return target;
   }
 
-  return { run, cached, exportExcel, cancel() { cancelled = true; }, get isRunning() { return !!active; } };
+  return {
+    run, cached, exportExcel,
+    cancel() { cancelled = true; },
+    get retryAt() { return retryAt; },
+    get isRunning() { return !!active; },
+  };
 }
 
 module.exports = { createTopSearch, rowsFromCache, scoreDetails, cachePath, REQUEST_GAP_MS };

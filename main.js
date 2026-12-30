@@ -10,8 +10,9 @@ const { normalizeConfig } = require('./index');
 const { createTopSearch } = require('./top-search');
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
-const APP_ICON_PATH = path.join(__dirname, 'assets', 'icons', 'osu-logo.ico');
+const APP_ICON_PATH = path.join(__dirname, 'assets', 'icons', 'app-logo.ico');
 const APP_USER_MODEL_ID = 'com.siliusjm.osustatsupdater';
+const TOP_COOLDOWN_MS = 5000;
 if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -23,6 +24,8 @@ let win = null;
 let allowQuit = false;
 let quitInProgress = false;
 let topSearch = null;
+let topUpdating = false;
+let topAvailableAt = 0;
 
 function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
@@ -51,8 +54,8 @@ function createWindow() {
     onProgress: progress => send('top-progress', progress),
   });
   win = new BrowserWindow({
-    width: 860, height: 660, minWidth: 640, minHeight: 500,
-    backgroundColor: '#0d0d1a', title: 'osu! Stats Updater',
+    width: 1020, height: 760, minWidth: 640, minHeight: 500,
+    backgroundColor: '#101722', title: 'osu! Stats Updater',
     icon: APP_ICON_PATH,
     webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.js') },
   });
@@ -91,6 +94,7 @@ app.on('before-quit', event => {
 });
 
 ipcMain.handle('load-config', () => readConfig());
+ipcMain.handle('app-version', () => app.getVersion());
 ipcMain.handle('save-config', (_, data) => saveConfigAndRestart({
   manager: botManager,
   writeConfig: () => writeConfig(data),
@@ -136,15 +140,28 @@ ipcMain.handle('test-connection', async () => {
 
 ipcMain.handle('top-cached', (_, limit, mode, ranking) => topSearch.cached(readConfig().username, limit, mode, ranking));
 ipcMain.handle('top-start', async (_, limit, mode, ranking) => {
-  const { username, osuClientId, osuClientSecret } = readConfig();
-  try {
-    await topSearch.run({ username, clientId: osuClientId, clientSecret: osuClientSecret, limit, mode, ranking });
-    const result = topSearch.cached(username, limit, mode, ranking);
-    if (result.rows.length) result.excelPath = await topSearch.exportExcel(username, limit, mode, ranking);
-    return { ok: true, ...result };
-  } catch (error) {
-    return { ok: false, error: error.message, cached: topSearch.cached(username, limit, mode, ranking) };
+  if (topUpdating) return { ok: false, error: 'Ya hay una búsqueda en curso' };
+  if (Date.now() < topAvailableAt) {
+    return { ok: false, error: 'Espera a que termine la pausa para actualizar.', availableAt: topAvailableAt };
   }
+  topUpdating = true;
+  const { username, osuClientId, osuClientSecret } = readConfig();
+  let response;
+  try {
+    const result = await topSearch.run({ username, clientId: osuClientId, clientSecret: osuClientSecret, limit, mode, ranking });
+    response = { ok: true, ...result };
+    if (result.rows.length) {
+      try { response.excelPath = await topSearch.exportExcel(username, limit, mode, ranking); }
+      catch { response.excelError = 'No se pudo guardar el Excel. Si está abierto, ciérralo e intenta Guardar Excel.'; }
+    }
+  } catch (error) {
+    response = { ok: false, error: error.message };
+    try { response.cached = topSearch.cached(username, limit, mode, ranking); } catch { /* Invalid selection. */ }
+  } finally {
+    topAvailableAt = Math.max(Date.now() + TOP_COOLDOWN_MS, topSearch.retryAt);
+    topUpdating = false;
+  }
+  return { ...response, availableAt: topAvailableAt };
 });
 ipcMain.handle('top-cancel', () => { topSearch.cancel(); return { ok: true }; });
 ipcMain.handle('top-export', async (_, limit, mode, ranking) => {

@@ -19,6 +19,7 @@ function fakeHttp(calls, { rank1 = 12, rank2 = 77, failMap2 = false } = {}) {
   return async options => {
     calls.push({ url: options.url, params: options.params, maxRedirects: options.maxRedirects });
     if (options.url.endsWith('/oauth/token')) return response({ access_token: 'private-token', expires_in: 3600 });
+    if (options.url.endsWith('/scores/recent')) return response([]);
     if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
     if (options.url.includes('/most_played')) return response([item(1), item(2, 'loved'), item(3, 'pending'), item(4, 'ranked', 'taiko')]);
     if (options.url.includes('/beatmaps/1/')) return response({ position: rank1, score: {
@@ -120,6 +121,9 @@ test('HTTP 429 stops the scan, preserves progress, and a later run resumes only 
   const first = createTopSearch({ cacheDir: dir, http: fakeHttp(calls, { failMap2: true }), gapMs: 0 });
   await assert.rejects(first.run(args), /HTTP 429/);
   assert.equal(first.cached('Silu Six').checked, 1);
+  const requestsBeforeRetry = calls.length;
+  await assert.rejects(first.run(args), /termin[e] la pausa/);
+  assert.equal(calls.length, requestsBeforeRetry);
   const second = createTopSearch({ cacheDir: dir, http: fakeHttp(calls), gapMs: 0 });
   const result = await second.run(args);
   assert.equal(result.checked, 2);
@@ -132,12 +136,71 @@ test('score parsing preserves zero counts and missing PP', () => {
   { scoreId: 1, grade: 'SS', accuracy: 1, count100: 0, count50: 0, misses: 0, pp: null });
 });
 
+test('applies the classic osu! grade to the same play while preserving its statistics', () => {
+  const score = { id: 601, rank: 'A', accuracy: 0.9371, pp: 104.61,
+    statistics: { great: 240, ok: 25 } };
+  const combined = scoreDetails(score, 'osu', 'combined');
+  assert.deepEqual(scoreDetails(score, 'osu', 'classic'), { ...combined, grade: 'S' });
+  assert.equal(scoreDetails({ ...score, mods: [{ acronym: 'HD' }] }, 'osu', 'classic').grade, 'SH');
+  assert.equal(scoreDetails({ ...score, statistics: { ...score.statistics, miss: 1 } }, 'osu', 'classic').grade, 'A');
+  assert.equal(scoreDetails({ ...score, statistics: { great: 90, ok: 10 } }, 'osu', 'classic').grade, 'A');
+  assert.equal(scoreDetails({ ...score, statistics: { great: 99, meh: 1 } }, 'osu', 'classic').grade, 'S');
+});
+
+test('reuses previous progress and refreshes recent plays without waiting for the daily catalogue', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const username = 'Silu Six';
+  const args = { username, clientId: '1', clientSecret: 'secret' };
+  let now = Date.parse('2026-12-11T12:00:00Z');
+  const checkedAt = new Date(now).toISOString();
+  fs.writeFileSync(cachePath(dir, username, true), JSON.stringify({
+    version: 1, username, userId: 42, discoveryComplete: true, discoveryAt: checkedAt,
+    maps: {
+      6018325: { beatmapId: 6018325, title: 'Kandou Kyouyuu! [Insane]', status: 'ranked', mode: 'osu', plays: 7,
+        checks: { 'osu:classic': { position: 19, checkedAt, score: { grade: 'A' } } } },
+      2: { beatmapId: 2, title: 'Previous map', status: 'ranked', mode: 'osu', plays: 3,
+        checks: { 'osu:classic': { position: 700, checkedAt, score: { grade: 'B' } } } },
+    },
+  }));
+  let recent = [];
+  const checkedMaps = [];
+  const search = createTopSearch({ cacheDir: dir, clock: () => now, gapMs: 0, async http(options) {
+    if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.endsWith('/scores/recent')) {
+      assert.deepEqual(options.params, { mode: 'osu', include_fails: 0, limit: 50 });
+      return response(recent);
+    }
+    const match = options.url.match(/beatmaps\/(\d+)\/scores\/users/);
+    assert.ok(match, `Unexpected request: ${options.url}`);
+    const id = Number(match[1]);
+    checkedMaps.push(id);
+    return response({ position: id === 6018325 ? 19 : 21,
+      score: { id, rank: 'A', accuracy: 0.9371, statistics: { great: 240, ok: 25 } } });
+  } });
+  assert.equal(search.cached(username).rows[0].grade, 'A');
+  assert.equal((await search.run(args)).rows[0].grade, 'S');
+  assert.deepEqual(checkedMaps, [6018325]);
+  assert.ok(fs.existsSync(cachePath(dir, username)));
+
+  now += 5000;
+  recent = [item(3), item(2), item(3)].map(map => ({ ...map, ended_at: new Date(now).toISOString() }));
+  const updated = await search.run(args);
+  assert.deepEqual(checkedMaps, [6018325, 2, 3]);
+  assert.equal(updated.rows.find(row => row.beatmapId === 3).plays, undefined);
+  assert.equal(updated.rows.find(row => row.beatmapId === 2).plays, 3);
+  now += 5000;
+  await search.run(args);
+  assert.deepEqual(checkedMaps, [6018325, 2, 3]);
+});
+
 test('paginates most_played until a short page and skips non-ranking maps', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-top-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const offsets = [];
   const http = async options => {
     if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.endsWith('/scores/recent')) return response([]);
     if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
     if (options.url.includes('/most_played')) {
       offsets.push(options.params.offset);
@@ -173,6 +236,7 @@ test('classic and combined positions stay separate, including the previous cache
   const http = async options => {
     calls.push(options);
     if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.endsWith('/scores/recent')) return response([]);
     if (options.url.includes('/scores/users/')) return response({
       position: options.params.legacy_only === 1 ? 35 : 96,
       score: { id: 7929890338, rank: 'SH', accuracy: 0.958656, pp: 97.4222 },
@@ -191,7 +255,7 @@ test('classic and combined positions stay separate, including the previous cache
   await search.run({ username, clientId: 'id', clientSecret: 'secret', mode: 'osu', ranking: 'combined' });
   assert.equal(calls.filter(call => call.url.includes('/scores/users/')).length, 1);
   const excel = await search.exportExcel(username, 50, 'osu', 'classic');
-  assert.match(path.basename(excel), /osu classic Top 50\.xlsx$/);
+  assert.equal(path.basename(excel), 'Top-Share-Silu-Six-Standard-Clasica-Top-50.xlsx');
   fs.unlinkSync(excel);
   assert.equal(search.cached(username, 50, 'osu', 'classic').rows[0].position, 35,
     'deleting an Excel export must not delete cached scores');
@@ -206,6 +270,7 @@ test('mode checks are isolated and a changed play count refreshes only that map'
   const http = async options => {
     calls.push(options);
     if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.endsWith('/scores/recent')) return response([]);
     if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
     if (options.url.includes('/most_played')) {
       discovery++;
@@ -237,6 +302,7 @@ test('paces every API call, including OAuth, below the configured request rate',
   const http = async options => {
     startedAt.push(now);
     if (options.url.endsWith('/oauth/token')) return response({ access_token: 'token', expires_in: 3600 });
+    if (options.url.endsWith('/scores/recent')) return response([]);
     if (options.url.includes('/users/@')) return response({ id: 42, username: 'Silu Six' });
     if (options.url.includes('/most_played')) return response([item(1)]);
     return response({ position: 25, score: { id: 1, rank: 'S', accuracy: 0.98, statistics: {} } });
@@ -244,6 +310,6 @@ test('paces every API call, including OAuth, below the configured request rate',
   const search = createTopSearch({ cacheDir: dir, http, clock: () => now,
     sleep: async ms => { now += ms; } });
   await search.run({ username: 'Silu Six', clientId: '1', clientSecret: 'secret' });
-  assert.equal(startedAt.length, 4);
-  assert.deepEqual(startedAt.slice(1).map((time, index) => time - startedAt[index]), [2500, 2500, 2500]);
+  assert.equal(startedAt.length, 5);
+  assert.deepEqual(startedAt.slice(1).map((time, index) => time - startedAt[index]), [2500, 2500, 2500, 2500]);
 });

@@ -9,8 +9,8 @@
 
     body {
       font-family: 'Segoe UI', system-ui, sans-serif;
-      background: #0d0d1a;
-      color: #d0d0e8;
+      background: #101722;
+      color: #e2eaf5;
       height: 100vh;
       display: flex;
       flex-direction: column;
@@ -20,40 +20,42 @@
 
     /* ── Header ── */
     .header {
-      background: #13132b;
-      border-bottom: 1px solid #222244;
-      padding: 10px 18px;
+      background: #172232;
+      border-bottom: 1px solid #2a384c;
+      padding: 14px 22px;
       display: flex;
       align-items: center;
       gap: 10px;
       flex-shrink: 0;
       -webkit-app-region: drag;
     }
-    .header h1 { font-size: 15px; color: #ff79c6; font-weight: 700; flex: 1; }
-    .header .ver { font-size: 11px; color: #444466; }
+    .header img { width: 42px; height: 42px; }
+    .header h1 { font-size: 22px; color: #edf6ff; font-weight: 700; flex: 1; }
+    .header .ver { font-size: 12px; color: #b1d4f6; background: #223247; border-radius: 7px; padding: 4px 8px; }
 
     /* ── Tabs ── */
     .tabs {
       display: flex;
-      background: #0f0f22;
-      border-bottom: 1px solid #222244;
+      background: #111b29;
+      border-bottom: 1px solid #2a384c;
       padding: 0 14px;
       flex-shrink: 0;
     }
     .tab-btn {
       background: none;
       border: none;
-      color: #555577;
-      padding: 9px 16px;
+      color: #9aabc2;
+      padding: 12px 17px;
       cursor: pointer;
-      font-size: 12.5px;
+      font-size: 13px;
+      font-weight: 600;
       font-family: inherit;
       border-bottom: 2px solid transparent;
       transition: color 0.15s, border-color 0.15s;
       margin-bottom: -1px;
     }
-    .tab-btn.active { color: #ff79c6; border-bottom-color: #ff79c6; }
-    .tab-btn:hover:not(.active) { color: #aaaacc; }
+    .tab-btn.active { color: #76e8cf; border-bottom-color: #76e8cf; }
+    .tab-btn:hover:not(.active) { color: #bdcce0; }
 
     /* ── Tab panels ── */
     .tab-panel { flex: 1; overflow: hidden; display: none; flex-direction: column; }
@@ -67,20 +69,20 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      background: #13132b;
-      border-bottom: 1px solid #222244;
+      background: #172232;
+      border-bottom: 1px solid #2a384c;
       flex-shrink: 0;
     }
     .dot {
       width: 9px; height: 9px;
       border-radius: 50%;
-      background: #333355;
+      background: #3a4e67;
       flex-shrink: 0;
       transition: background 0.3s, box-shadow 0.3s;
     }
-    .dot.running { background: #50fa7b; box-shadow: 0 0 7px #50fa7b99; }
-    .dot.error   { background: #ff5555; }
-    .status-txt  { font-size: 12px; color: #666688; flex: 1; }
+    .dot.running { background: #76e8cf; box-shadow: 0 0 7px #76e8cf99; }
+    .dot.error   { background: #b84655; }
+    .status-txt  { font-size: 12px; color: #a2b2c9; flex: 1; }
 
     .btn {
       padding: 7px 18px;
@@ -96,61 +98,78 @@
     .btn:hover:not(:disabled) { opacity: 0.85; transform: translateY(-1px); }
     .btn:active:not(:disabled) { transform: translateY(0); }
     .btn:disabled { opacity: 0.35; cursor: not-allowed; }
-    .btn-start { background: #50fa7b; color: #0d0d1a; }
-    .btn-stop  { background: #ff5555; color: #fff; }
+    .btn-start { background: #76e8cf; color: #101722; }
+    .btn-stop  { background: #b84655; color: #fff; }
     .btn-clear {
-      background: #1a1a33;
-      color: #555577;
-      border: 1px solid #222244;
+      background: #223247;
+      color: #9aabc2;
+      border: 1px solid #2a384c;
       font-size: 11px;
       padding: 6px 12px;
     }
-    .btn-clear:hover { color: #9999bb; border-color: #444466; }
+    .btn-clear:hover { color: #9fb2cc; border-color: #9fb2cc; }
 
     .log {
+      margin: 14px 18px 18px;
+      border: 1px solid #2a384c;
+      border-radius: 12px;
       flex: 1;
       overflow-y: auto;
-      padding: 10px 14px;
+      padding: 16px;
       font-family: 'Consolas', 'Courier New', monospace;
       font-size: 12px;
       line-height: 1.75;
-      background: #07071a;
+      background: #0c1420;
     }
-    .log .l     { white-space: pre-wrap; word-break: break-all; color: #9999bb; }
+    .log .l     { white-space: pre-wrap; word-break: break-all; color: #9fb2cc; }
     .log .l-err { color: #ff6e6e; }
-    .log .l-ok  { color: #50fa7b; }
-    .log .l-dim { color: #333355; }
+    .log .l-ok  { color: #76e8cf; }
+    .log .l-dim { color: #3a4e67; }
 
     /* ── Top mundial ── */
-    .top-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; background: #13132b; border-bottom: 1px solid #222244; }
-    .top-controls label { font-size: 12px; color: #9999bb; }
-    .top-controls select { background: #09091a; color: #d0d0e8; border: 1px solid #333355; border-radius: 6px; padding: 7px; }
-    .top-status { padding: 10px 16px; font-size: 12px; color: #aaaacc; line-height: 1.6; border-bottom: 1px solid #222244; }
+    .top-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; background: #172232; border-bottom: 1px solid #2a384c; }
+    .top-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; width: 100%; }
+    .top-filters label { display: grid; gap: 4px; }
+    .top-files { display: flex; flex-wrap: wrap; gap: 8px; }
+    .top-availability { margin-left: auto; align-self: center; font-size: 12px; color: #76e8cf; font-variant-numeric: tabular-nums; }
+    .top-controls label { font-size: 12px; color: #9fb2cc; }
+    .top-controls select { background: #101a29; color: #e2eaf5; border: 1px solid #3a4e67; border-radius: 6px; padding: 7px; }
+    .top-status { padding: 10px 16px; font-size: 12px; color: #bdcce0; line-height: 1.6; border-bottom: 1px solid #2a384c; }
     .top-status-line { display: block; overflow-wrap: anywhere; }
     .top-status-line + .top-status-line { margin-top: 3px; }
-    .top-path-row { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid #222244; }
+    .top-path-row { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid #2a384c; }
     .top-path-row[hidden] { display: none; }
-    .top-path-row label { flex: none; font-size: 12px; color: #9999bb; }
-    .top-path-row input { flex: 1; min-width: 0; padding: 7px; border: 1px solid #333355; border-radius: 6px; background: #09091a; color: #ddd; user-select: text; }
-    .top-note { color: #7777aa; }
-    .top-table-wrap { flex: 1; overflow: auto; }
-    .top-table { border-collapse: collapse; width: 100%; min-width: 800px; font-size: 12px; }
-    .top-table th, .top-table td { border-bottom: 1px solid #222244; padding: 9px 11px; text-align: left; white-space: nowrap; }
-    .top-table th { background: #13132b; color: #bd93f9; position: sticky; top: 0; z-index: 1; }
+    .top-path-row label { flex: none; font-size: 12px; color: #9fb2cc; }
+    .top-path-row input { flex: 1; min-width: 0; padding: 7px; border: 1px solid #3a4e67; border-radius: 6px; background: #101a29; color: #ddd; user-select: text; }
+    .top-note { color: #9fb2cc; }
+    .top-table-wrap { flex: 1; overflow: auto; margin: 12px 16px; border: 1px solid #2a384c; border-radius: 10px; background: #101a29; }
+    .top-table { border-collapse: collapse; width: 100%; min-width: 795px; font-size: 13px; }
+    .top-table th, .top-table td { border-bottom: 1px solid #2a384c; padding: 9px 11px; text-align: left; white-space: nowrap; }
+    .top-table th { background: #172232; color: #b1d4f6; position: sticky; top: 0; z-index: 1; }
+    .top-table tbody tr:nth-child(even) { background: #142032; }
+    .top-table tbody tr:hover { background: #1a2c42; }
+    .top-table td:first-child { color: #76e8cf; font-weight: 700; font-variant-numeric: tabular-nums; }
     .top-table td.map-name { min-width: 240px; max-width: 350px; white-space: normal; overflow-wrap: anywhere; user-select: text; cursor: text; }
     .top-table .rank-icon { width: 24px; height: 24px; object-fit: contain; vertical-align: middle; }
-    .top-table a { color: #ff79c6; text-decoration: none; }
+    .top-table a { color: #76e8cf; text-decoration: none; }
     .top-table a:hover { text-decoration: underline; }
-    .top-empty { padding: 24px 16px; color: #7777aa; font-size: 13px; }
+    .top-empty { padding: 24px 16px; color: #9fb2cc; font-size: 13px; }
 
     /* ════════════════════════════════
        CONFIG TAB
     ════════════════════════════════ */
     .cfg-scroll { flex: 1; overflow-y: auto; padding: 16px 18px 4px; }
+    @media (min-width: 840px) {
+      .cfg-scroll { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-content: start; align-items: start; }
+      .cfg-scroll .card { margin-bottom: 0; }
+      .cfg-stream { display: grid; gap: 12px; }
+      .cfg-display { grid-column: 1 / -1; }
+      .cfg-display .toggles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
 
     .card {
-      background: #13132b;
-      border: 1px solid #222244;
+      background: #172232;
+      border: 1px solid #2a384c;
       border-radius: 11px;
       padding: 16px 18px;
       margin-bottom: 12px;
@@ -158,31 +177,31 @@
     .card h2 {
       font-size: 12.5px;
       font-weight: 600;
-      color: #bd93f9;
+      color: #b1d4f6;
       margin-bottom: 12px;
       padding-bottom: 8px;
-      border-bottom: 1px solid #1e1e40;
+      border-bottom: 1px solid #2a384c;
     }
     .field { margin-bottom: 10px; }
     .field:last-child { margin-bottom: 0; }
-    .field label { display: block; font-size: 11px; color: #666688; margin-bottom: 4px; font-weight: 500; }
+    .field label { display: block; font-size: 12px; color: #a2b2c9; margin-bottom: 4px; font-weight: 500; }
     .field input[type="text"],
     .field input[type="number"],
     .field input[type="password"],
     .field select,
     .field textarea {
       width: 100%;
-      background: #09091a;
-      border: 1px solid #222244;
+      background: #101a29;
+      border: 1px solid #2a384c;
       border-radius: 7px;
-      color: #d0d0e8;
+      color: #e2eaf5;
       padding: 7px 10px;
       font-size: 12px;
       outline: none;
       font-family: inherit;
       transition: border-color 0.15s;
     }
-    .field input:focus, .field textarea:focus, .field select:focus { border-color: #bd93f9; }
+    .field input:focus, .field textarea:focus, .field select:focus { border-color: #b1d4f6; }
     .field textarea {
       resize: vertical;
       min-height: 56px;
@@ -202,33 +221,33 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      background: #09091a;
+      background: #101a29;
       padding: 8px 10px;
       border-radius: 8px;
-      border: 1px solid #222244;
+      border: 1px solid #2a384c;
       cursor: pointer;
       transition: border-color 0.15s;
     }
-    .toggle:hover { border-color: #bd93f9; }
-    .toggle input[type="checkbox"] { width: 14px; height: 14px; accent-color: #ff79c6; cursor: pointer; flex-shrink: 0; }
-    .toggle .tl  { font-size: 12px; color: #c0c0d8; }
-    .toggle small { display: block; font-size: 10px; color: #555577; margin-top: 1px; }
+    .toggle:hover { border-color: #b1d4f6; }
+    .toggle input[type="checkbox"] { width: 14px; height: 14px; accent-color: #76e8cf; cursor: pointer; flex-shrink: 0; }
+    .toggle .tl  { font-size: 12px; color: #d2deee; }
+    .toggle small { display: block; font-size: 10px; color: #9aabc2; margin-top: 1px; }
 
     /* ── Field hints ── */
     .hint {
       margin-top: 5px;
-      font-size: 12.5px;
-      color: #555577;
-      line-height: 1.6;
+      font-size: 12px;
+      color: #9aabc2;
+      line-height: 1.5;
       padding: 6px 9px;
-      background: #0a0a1e;
-      border-left: 2px solid #333355;
+      background: #111d2c;
+      border-left: 2px solid #3a4e67;
       border-radius: 0 5px 5px 0;
     }
-    .hint em  { color: #9999bb; font-style: normal; }
-    .hint code { color: #bd93f9; background: #111130; padding: 1px 4px; border-radius: 3px; font-size: 10px; }
-    .hint a   { color: #8888cc; text-decoration: none; }
-    .hint a:hover { color: #bd93f9; }
+    .hint em  { color: #9fb2cc; font-style: normal; }
+    .hint code { color: #b1d4f6; background: #223247; padding: 1px 4px; border-radius: 3px; font-size: 10px; }
+    .hint a   { color: #b1d4f6; text-decoration: none; }
+    .hint a:hover { color: #b1d4f6; }
 
     /* ── JWT token wrapper + eye button ── */
     .token-wrap {
@@ -246,12 +265,12 @@
       border: none;
       cursor: pointer;
       font-size: 15px;
-      color: #555577;
+      color: #9aabc2;
       padding: 2px 4px;
       line-height: 1;
       transition: color 0.15s;
     }
-    .eye-btn:hover { color: #bd93f9; }
+    .eye-btn:hover { color: #b1d4f6; }
     .field textarea.masked {
       color: transparent;
       text-shadow: 0 0 8px rgba(180, 160, 255, 0.5);
@@ -261,51 +280,52 @@
     .btn-save {
       width: 100%;
       padding: 10px;
-      background: linear-gradient(135deg, #ff79c6, #bd93f9);
+      background: linear-gradient(135deg, #76e8cf, #b1d4f6);
       border: none;
       border-radius: 9px;
-      color: #0d0d1a;
+      color: #101722;
       font-size: 13.5px;
       font-weight: 700;
       cursor: pointer;
       font-family: inherit;
       transition: opacity 0.15s;
     }
+    :focus-visible { outline: 2px solid #76e8cf; outline-offset: 2px; }
     .btn-save:hover { opacity: 0.88; }
     .btn-test {
       width: 100%;
       padding: 9px;
-      background: #1a1a33;
-      border: 1px solid #333355;
+      background: #223247;
+      border: 1px solid #3a4e67;
       border-radius: 9px;
-      color: #aaaacc;
+      color: #bdcce0;
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
       font-family: inherit;
       transition: border-color 0.15s, color 0.15s;
     }
-    .btn-test:hover { border-color: #bd93f9; color: #d0d0e8; }
+    .btn-test:hover { border-color: #b1d4f6; color: #e2eaf5; }
     .btn-test:disabled { opacity: 0.4; cursor: not-allowed; }
     .test-result {
       display: none;
-      background: #09091a;
-      border: 1px solid #222244;
+      background: #101a29;
+      border: 1px solid #2a384c;
       border-radius: 8px;
       padding: 8px 12px;
       font-size: 11.5px;
       line-height: 1.7;
     }
     .test-result.show { display: block; }
-    .tr-ok  { color: #50fa7b; }
+    .tr-ok  { color: #76e8cf; }
     .tr-err { color: #ff6e6e; }
 
     /* ── Toast ── */
     .toast {
       position: fixed;
       bottom: 16px; right: 16px;
-      background: #50fa7b;
-      color: #0d0d1a;
+      background: #76e8cf;
+      color: #101722;
       padding: 9px 16px;
       border-radius: 8px;
       font-weight: 700;
@@ -317,28 +337,29 @@
       z-index: 999;
     }
     .toast.show  { opacity: 1; transform: translateY(0); }
-    .toast.err   { background: #ff5555; color: #fff; }
+    .toast.err   { background: #b84655; color: #fff; }
 
     /* ── Scrollbar ── */
     ::-webkit-scrollbar { width: 5px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #333355; border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: #555577; }
+    ::-webkit-scrollbar-thumb { background: #3a4e67; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #9aabc2; }
   </style>
 </head>
 <body>
 
 <!-- Header -->
 <div class="header">
-  <h1>🎵 osu! Stats Updater</h1>
-  <span class="ver">v1.0</span>
+  <img src="assets/icons/app-logo.png" alt="">
+  <h1>osu! Stats Updater</h1>
+  <span class="ver" id="appVersion"></span>
 </div>
 
 <!-- Tabs -->
 <div class="tabs">
-  <button class="tab-btn active" id="tab-btn-bot"    onclick="switchTab('bot')">🤖 Bot</button>
-  <button class="tab-btn"        id="tab-btn-top"    onclick="switchTab('top')">🏆 Top mundial</button>
-  <button class="tab-btn"        id="tab-btn-config" onclick="switchTab('config')">⚙️ Configuración</button>
+  <button class="tab-btn active" id="tab-btn-bot"    onclick="switchTab('bot')">Bot</button>
+  <button class="tab-btn"        id="tab-btn-top"    onclick="switchTab('top')">Top mundial</button>
+  <button class="tab-btn"        id="tab-btn-config" onclick="switchTab('config')">Configuración</button>
 </div>
 
 <!-- ═══════ BOT TAB ═══════ -->
@@ -351,35 +372,43 @@
     <button class="btn btn-stop"  id="btnStop"  onclick="stopBot()" disabled>■ Detener</button>
   </div>
   <div class="log" id="log">
-    <p class="l l-dim">── Listo. Presiona Iniciar para comenzar ──</p>
+    <p class="l l-dim">Presiona Iniciar para sincronizar las estadísticas de osu! con tu comando de Twitch.</p>
   </div>
 </div>
 
 <!-- ═══════ TOP MUNDIAL ═══════ -->
 <div class="tab-panel" id="tab-top">
   <div class="top-controls">
-    <label for="topMode">Modo</label>
-    <select id="topMode"><option value="osu">osu!standard</option><option value="taiko">osu!taiko</option><option value="fruits">osu!catch</option><option value="mania">osu!mania</option></select>
-    <label for="topRanking">Tabla</label>
-    <select id="topRanking"><option value="classic">Clásica</option><option value="combined">Clásica + lazer</option></select>
-    <label for="topLimit">Puesto máximo</label>
-    <select id="topLimit"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option></select>
-    <button class="btn btn-start" id="topStart">Buscar / actualizar</button>
-    <button class="btn btn-stop" id="topCancel" disabled>Detener</button>
-    <button class="btn btn-clear" id="topExport" disabled>Guardar Excel</button>
-    <button class="btn btn-clear" id="topOpen" disabled>Abrir Excel</button>
-    <button class="btn btn-clear" id="topOpenFolder">Abrir carpeta de Excel</button>
+    <div class="top-filters">
+      <label for="topMode">Modo
+        <select id="topMode"><option value="osu">osu!standard</option><option value="taiko">osu!taiko</option><option value="fruits">osu!catch</option><option value="mania">osu!mania</option></select>
+      </label>
+      <label for="topRanking">Tabla
+        <select id="topRanking"><option value="classic">Clásica</option><option value="combined">Clásica + lazer</option></select>
+      </label>
+      <label for="topLimit">Puesto máximo
+        <select id="topLimit"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option></select>
+      </label>
+      <button class="btn btn-start" id="topStart">Buscar / actualizar</button>
+      <button class="btn btn-stop" id="topCancel" disabled>Detener</button>
+      <span class="top-availability" id="topAvailability">Listo para actualizar</span>
+    </div>
+    <div class="top-files">
+      <button class="btn btn-clear" id="topExport" disabled>Guardar Excel</button>
+      <button class="btn btn-clear" id="topOpen" disabled>Abrir Excel</button>
+      <button class="btn btn-clear" id="topOpenFolder">Abrir carpeta de Excel</button>
+    </div>
   </div>
   <div class="top-status" id="topStatus">Configura el OAuth de osu! en Configuración y comienza la búsqueda.</div>
   <div class="top-path-row" id="topPathRow" hidden><label for="topExcelPath">Excel guardado:</label><input id="topExcelPath" readonly aria-label="Ruta del Excel guardado"></div>
   <div class="top-table-wrap">
     <table class="top-table" aria-label="Puestos mundiales en mapas jugados">
-      <thead><tr><th>Puesto</th><th>Mapa</th><th>Estado</th><th>Rango</th><th>Accuracy</th><th>100</th><th>50</th><th>Misses</th><th>PP</th><th>Jugadas</th><th>Enlace</th></tr></thead>
+      <thead><tr><th>Puesto</th><th>Mapa</th><th>Estado</th><th>Rango</th><th>Precisión</th><th>100</th><th>50</th><th>Fallos</th><th>PP</th><th>Jugadas</th><th>Enlace</th></tr></thead>
       <tbody id="topRows"></tbody>
     </table>
     <p class="top-empty" id="topEmpty">Todavía no hay puestos verificados en la caché.</p>
   </div>
-  <div class="top-status top-note">La búsqueda deja al menos 2,5 s entre peticiones a osu! (hasta 24 por minuto). Puede durar horas. Cada puesto refleja la última consulta del mapa.</div>
+  <div class="top-status top-note">osu! · 2,5 s entre peticiones. La primera búsqueda puede tardar horas.</div>
 </div>
 
 <!-- ═══════ CONFIG TAB ═══════ -->
@@ -389,19 +418,18 @@
     <div class="card">
       <h2>🎮 osu!</h2>
       <div class="field">
-        <label>Nombre de usuario</label>
+        <label for="username">Nombre de usuario</label>
         <input type="text" id="username" placeholder="Tu username de osu!">
         <p class="hint">El nombre de usuario tal como aparece en tu perfil de osu! (distingue mayúsculas y minúsculas).</p>
       </div>
       <div class="field">
-        <label>osu! API Key</label>
+        <label for="osuApiKey">osu! API Key</label>
         <div class="token-wrap">
           <input type="password" id="osuApiKey" placeholder="Tu clave de API de osu!">
           <button class="eye-btn" id="btnEyeKey" title="Mostrar/ocultar clave" onclick="toggleApiKey()">🙈</button>
         </div>
         <p class="hint">
-          Entra a <em>osu.ppy.sh</em> → tu avatar (arriba a la derecha) → <em>Configuración</em> → baja hasta <em>API heredada</em> → clic en <em>Mostrar clave API</em>.<br>
-          Si no tienes una, pon cualquier nombre de aplicación y como URL puedes usar <code>https://streamelements.com/dashboard/bot/commands/custom</code>.
+          En <em>osu.ppy.sh</em>, abre <em>Configuración → API heredada → Mostrar clave API</em>.
         </p>
       </div>
       <div class="field">
@@ -410,50 +438,52 @@
         <p class="hint">El bot muestra las estadísticas de este modo. Top mundial tiene su propio selector.</p>
       </div>
       <div class="field">
-        <label>OAuth Client ID (API v2, búsqueda Top mundial)</label>
+        <label for="osuClientId">OAuth Client ID</label>
         <input type="text" id="osuClientId" placeholder="ID de tu aplicación OAuth de osu!">
       </div>
       <div class="field">
-        <label>OAuth Client Secret (API v2)</label>
+        <label for="osuClientSecret">OAuth Client Secret</label>
         <input type="password" id="osuClientSecret" placeholder="Secret de tu aplicación OAuth de osu!">
-        <p class="hint">Opcional para usar solo el bot. Para buscar puestos, registra una aplicación OAuth en osu! y guarda aquí su Client ID y Client Secret. Se almacenan solo en config.json local.</p>
+        <p class="hint">Para Top mundial, registra una aplicación OAuth en los ajustes de osu! y pega sus dos valores aquí.</p>
       </div>
     </div>
 
-    <div class="card">
-      <h2>📺 StreamElements</h2>
-      <div class="field">
-        <label>Account ID</label>
-        <input type="text" id="channelId" placeholder="5edc06d994438f3f2a220c65">
-        <p class="hint">
-          <em>streamelements.com</em> → tu avatar (arriba a la derecha) → <em>Mi Cuenta</em> o <em>Channel settings</em> → pestaña <em>Channels</em> → copiar el <em>Account ID</em> de Twitch (ej: <code>69f239c3…</code>).
-        </p>
-      </div>
-      <div class="field">
-        <label>JWT Token</label>
-        <div class="token-wrap">
-          <textarea id="streamElementsToken" class="masked" placeholder="eyJhbGciOi..."></textarea>
-          <button class="eye-btn" id="btnEye" title="Mostrar/ocultar token" onclick="toggleToken()">🙈</button>
+    <div class="cfg-stream">
+      <div class="card">
+        <h2>📺 StreamElements</h2>
+        <div class="field">
+          <label for="channelId">Account ID</label>
+          <input type="text" id="channelId" placeholder="ID de tu canal de Twitch">
+          <p class="hint">
+            En <em>StreamElements → Mi cuenta → Channels</em>, copia el Account ID de tu canal de Twitch.
+          </p>
         </div>
-        <p class="hint">
-          <em>streamelements.com</em> → tu avatar (arriba a la derecha) → <em>Mi Cuenta</em> o <em>Channel settings</em> → pestaña <em>Channels</em> → copiar el <em>JWT Token</em> de Twitch.
-        </p>
+        <div class="field">
+          <label for="streamElementsToken">JWT Token</label>
+          <div class="token-wrap">
+            <textarea id="streamElementsToken" class="masked" placeholder="Token JWT de StreamElements"></textarea>
+            <button class="eye-btn" id="btnEye" title="Mostrar/ocultar token" onclick="toggleToken()">🙈</button>
+          </div>
+          <p class="hint">
+            En esa misma pantalla, usa <em>Show Secrets</em> para ver y copiar el JWT Token.
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>⚙️ Comando</h2>
+        <div class="field">
+          <label for="commandName">Nombre del comando (sin !)</label>
+          <input type="text" id="commandName" placeholder="osu">
+        </div>
+        <div class="field">
+          <label for="pollInterval">Intervalo de actualización (segundos)</label>
+          <input type="number" id="pollInterval" min="10" max="3600" placeholder="60">
+        </div>
       </div>
     </div>
 
-    <div class="card">
-      <h2>⚙️ Comando</h2>
-      <div class="field">
-        <label>Nombre del comando (sin !)</label>
-        <input type="text" id="commandName" placeholder="osu">
-      </div>
-      <div class="field">
-        <label>Intervalo de actualización (segundos)</label>
-        <input type="number" id="pollInterval" min="10" max="3600" placeholder="60">
-      </div>
-    </div>
-
-    <div class="card">
+    <div class="card cfg-display">
       <h2>👁️ Mostrar en el chat</h2>
       <div class="toggles">
         <label class="toggle">
@@ -664,6 +694,9 @@
     toastTimer = setTimeout(() => { el.className = 'toast'; }, 3000);
   }
 
+  window.api.appVersion().then(version => {
+    document.getElementById('appVersion').textContent = 'v' + version;
+  });
   loadConfig();
 </script>
 </body>
